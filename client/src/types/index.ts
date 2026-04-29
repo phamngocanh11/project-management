@@ -8,11 +8,15 @@ export type UserRole =
 
 export interface User {
   id: string; // Backend: _id → transformed to id
+  name?: string; // Derived display name for UI convenience
   email: string; // Backend: email
   userName: string; // Backend: userName
   firstName?: string; // Backend: firstName (default: "")
   lastName?: string; // Backend: lastName (default: "")
   avatarUrl?: string | null; // Backend: avatarUrl (default: null)
+  bio?: string;
+  jobTitle?: string;
+  department?: string;
   role?: UserRole; // Not in backend model, derived from membership
   createdAt?: string; // Backend: createdTime
   updatedAt?: string; // Backend: modifiedTime
@@ -40,6 +44,7 @@ export interface Workspace {
   members: WorkspaceMember[];
   projects: Project[];
   createdAt: string;
+  userRole?: UserRole; // User's role in this workspace (from backend)
 }
 
 export interface Project {
@@ -47,6 +52,7 @@ export interface Project {
   workspaceId: string; // Backend: workSpaceId → transformed
   name: string;
   description?: string;
+  createdBy?: string | User | { id?: string; _id?: string };
   status: "active" | "archived"; // Backend: statusId (ObjectId) → transformed to string
   parentId?: string | null; // Backend: parentId (ObjectId) for sub-projects
   taskGroupStatusId?: string; // Backend: taskGroupStatusId (ObjectId)
@@ -58,6 +64,7 @@ export interface Project {
   attachments?: Attachment[]; // Backend: attachments via Attachment model
   createdAt: string; // Backend: createdTime
   updatedAt?: string; // Backend: modifiedTime
+  userRole?: UserRole; // User's role in this project (from backend)
 }
 
 export interface Task {

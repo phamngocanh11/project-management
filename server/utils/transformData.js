@@ -102,6 +102,17 @@ function transformTask(task) {
     transformed.assignee = transformUser(task.assigneeId);
     delete transformed.assigneeId;
   }
+
+  // projectId may be populated (object) or stored as ObjectId (string)
+  // Frontend expects `projectId` to be a string id.
+  if (task.projectId) {
+    if (typeof task.projectId === "object") {
+      transformed.projectId =
+        task.projectId._id?.toString() || task.projectId.id || task.projectId.toString();
+    } else {
+      transformed.projectId = task.projectId;
+    }
+  }
   
   // endDate → dueDate
   // Always include dueDate field, even if null/undefined
@@ -215,6 +226,12 @@ function transformUser(user) {
   if (user._id && !transformed.id) {
     transformed.id = user._id.toString();
   }
+
+  // FE frequently renders user.name directly.
+  if (!transformed.name) {
+    const fullName = `${transformed.firstName || ""} ${transformed.lastName || ""}`.trim();
+    transformed.name = fullName || transformed.userName || transformed.email || "Unknown User";
+  }
   
   return transformed;
 }
@@ -275,10 +292,16 @@ function transformComment(comment) {
   
   const transformed = transformDocument(comment);
   
-  // userId → author
+  // Keep userId and provide both user + author for compatibility across pages.
   if (comment.userId) {
-    transformed.author = transformUser(comment.userId);
-    delete transformed.userId;
+    if (typeof comment.userId === "object") {
+      const transformedUser = transformUser(comment.userId);
+      transformed.userId = transformedUser?.id || null;
+      transformed.user = transformedUser;
+      transformed.author = transformedUser;
+    } else {
+      transformed.userId = comment.userId.toString();
+    }
   }
   
   // entityId → taskId or projectId

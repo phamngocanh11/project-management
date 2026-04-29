@@ -5,9 +5,8 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ProjectCard } from "../components/Workspace/ProjectCard";
 import { CreateProjectModal } from "../components/Project/CreateProjectModal";
-import { Plus, Search, ArrowLeft } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import type { Project } from "../types";
-import { Protected } from "../components/Auth/Protected";
 import { usePermissions } from "../hooks/usePermissions";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { projectAPI } from "../api/workspaces";
@@ -19,7 +18,6 @@ export const ProjectsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
-  const { canEditProject } = usePermissions();
   const { workspaces } = useWorkspaces();
 
   // Fetch all projects from all workspaces
@@ -88,81 +86,75 @@ export const ProjectsPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-linear-to-br from-background via-background to-primary/5">
-      <div className="p-6 md:p-8">
-          <div className="flex items-center gap-4 mb-8">
-            <button 
-              onClick={() => navigate(-1)}
-              className="p-2 hover:bg-surface rounded-lg transition-colors"
-            >
-              <ArrowLeft size={24} />
-            </button>
-            <div className="flex-1">
-              <h1 className="text-4xl font-bold">All Projects</h1>
-              <p className="text-muted-foreground text-lg mt-1">
-                {projects.length} total projects
-              </p>
-            </div>
-            <button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 gradient-primary hover:opacity-90 text-background rounded-lg font-semibold transition-all shadow-lg hover:shadow-xl"
-            >
-              <Plus size={20} />
-              New Project
-            </button>
+    <div className="p-6 w-full space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4 min-w-0">
+          <div className="relative w-full sm:w-96 max-w-full shrink-0">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              size={18}
+              aria-hidden
+            />
+            <input
+              type="search"
+              placeholder="Search projects..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 text-sm bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg text-slate-900 dark:text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
           </div>
-
-          <div className="mb-8">
-            <div className="relative">
-              <Search
-                className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground"
-                size={20}
-              />
-              <input
-                type="text"
-                placeholder="Search projects..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 transition-all"
-              />
-            </div>
-          </div>
-
-          {loading ? (
-            <div className="flex items-center justify-center py-16">
-              <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-                {filteredProjects.map((project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    onClick={() => navigate(`/projects/${project.id}`)}
-                    onDelete={() => handleDelete(project.id)}
-                  />
-                ))}
-              </div>
-
-              {filteredProjects.length === 0 && (
-                <div className="text-center py-16">
-                  <Search size={48} className="mx-auto text-muted-foreground mb-4" />
-                  <p className="text-muted-foreground mb-4">
-                    {projects.length === 0 ? "No projects yet" : "No projects found"}
-                  </p>
-                  <button
-                    onClick={() => setIsCreateModalOpen(true)}
-                    className="inline-flex items-center gap-2 px-6 py-2 gradient-primary text-background rounded-lg font-semibold hover:opacity-90 transition-opacity"
-                  >
-                    <Plus size={20} />
-                    Create First Project
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+          <p className="text-sm text-slate-500 dark:text-muted-foreground whitespace-nowrap shrink-0">
+            {projects.length} total projects
+            {searchTerm.trim() && filteredProjects.length !== projects.length
+              ? ` · ${filteredProjects.length} shown`
+              : ""}
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setIsCreateModalOpen(true)}
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+        >
+          <Plus size={18} />
+          New Project
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-16">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600" />
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {filteredProjects.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                onClick={() => navigate(`/projects/${project.id}`)}
+                onDelete={() => handleDelete(project.id)}
+              />
+            ))}
+          </div>
+
+          {filteredProjects.length === 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card py-16 text-center shadow-sm">
+              <Search size={48} className="mx-auto text-slate-300 dark:text-muted-foreground mb-4" />
+              <p className="text-slate-600 dark:text-muted-foreground mb-4">
+                {projects.length === 0 ? "No projects yet" : "No projects found"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+              >
+                <Plus size={18} />
+                Create First Project
+              </button>
+            </div>
+          )}
+        </>
+      )}
 
       <CreateProjectModal
         isOpen={isCreateModalOpen}

@@ -12,6 +12,9 @@ const UserSchema = new Schema(
     firstName: { type: String, default: "" },
     lastName: { type: String, default: "" },
     avatarUrl: { type: String, default: null },
+    bio: { type: String, default: "" },
+    jobTitle: { type: String, default: "" },
+    department: { type: String, default: "" },
 
     passwordResetToken: { type: String, default: undefined },
     passwordResetExpires: { type: Date, default: undefined },
@@ -23,9 +26,6 @@ const UserSchema = new Schema(
     timestamps: { createdAt: "createdTime", updatedAt: "modifiedTime" },
   }
 );
-
-UserSchema.index({ userName: 1 }, { unique: true });
-UserSchema.index({ email: 1 }, { unique: true });
 
 module.exports = mongoose.models.User || mongoose.model("User", UserSchema);
 

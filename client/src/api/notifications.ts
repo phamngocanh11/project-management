@@ -1,5 +1,6 @@
 import client from "./client";
 import type { Notification } from "../components/Notifications/NotificationBell";
+import { unwrapApiResponse } from "./response";
 
 interface NotificationResponse {
   success: boolean;
@@ -14,21 +15,22 @@ export const notificationAPI = {
       const { data } = await client.get<NotificationResponse>(
         `/api/notifications?unreadOnly=${unreadOnly}`
       );
-      
-      console.log("📬 Fetched notifications:", data);
-      
+      const rawNotifications = unwrapApiResponse<any[]>(data, []);
+
       // Transform backend data to frontend format
-      return (data.data || []).map((n: any) => ({
-      id: n._id?.toString ? n._id.toString() : String(n._id || n.id),
-      type: mapNotificationType(n.type),
-      title: getNotificationTitle(n.type),
-      message: n.message,
-      read: n.isRead,
-      createdAt: n.createdTime,
-      actionUrl: getActionUrl(n.entityType, n.entityId?.toString ? n.entityId.toString() : String(n.entityId)),
-    }));
+      return (rawNotifications || []).map((n: any) => ({
+        id: n._id?.toString ? n._id.toString() : String(n._id || n.id),
+        type: mapNotificationType(n.type),
+        title: getNotificationTitle(n.type),
+        message: n.message,
+        read: n.isRead,
+        createdAt: n.createdTime,
+        actionUrl: getActionUrl(
+          n.entityType,
+          n.entityId?.toString ? n.entityId.toString() : String(n.entityId)
+        ),
+      }));
     } catch (error) {
-      console.error("❌ Failed to fetch notifications:", error);
       throw error;
     }
   },

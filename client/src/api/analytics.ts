@@ -1,4 +1,5 @@
 import client from "./client";
+import { unwrapApiResponse } from "./response";
 
 export interface AnalyticsMetrics {
   tasksCompleted: {
@@ -34,16 +35,27 @@ export interface TaskByPriority {
 export interface TeamMemberPerformance {
   userId: string;
   name: string;
+  email?: string;
   avatarUrl?: string;
   completed: number;
   inProgress: number;
   completionRate: number;
 }
 
+export interface ProjectOverview {
+  projectId: string;
+  name: string;
+  workspaceName: string;
+  taskCount: number;
+  overdueCount: number;
+  inProgressCount: number;
+}
+
 export interface AnalyticsData {
   metrics: AnalyticsMetrics;
   trendData: TrendDataPoint[];
   tasksByPriority: TaskByPriority[];
+  projectsOverview: ProjectOverview[];
   teamPerformance: TeamMemberPerformance[];
 }
 
@@ -55,7 +67,7 @@ interface AnalyticsResponse {
 
 export const analyticsAPI = {
   getAnalytics: async (params?: {
-    timeRange?: "week" | "month" | "quarter";
+    timeRange?: "day" | "week" | "month" | "quarter";
     workspaceId?: string;
     projectId?: string;
   }): Promise<AnalyticsData> => {
@@ -67,7 +79,7 @@ export const analyticsAPI = {
     const { data } = await client.get<AnalyticsResponse>(
       `/api/analytics?${queryParams.toString()}`
     );
-    return data.data;
+    return unwrapApiResponse<AnalyticsData>(data);
   },
 };
 

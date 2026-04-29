@@ -2,7 +2,13 @@
 
 const express = require("express");
 const router = express.Router();
-const { requireAuth } = require("../middlewares/auth");
+const {
+  requireAuth,
+  requireProjectRole,
+  requireProjectMember,
+  requireProjectOrWorkspaceMemberByProjectId,
+  requireTaskAccess,
+} = require("../middlewares/auth");
 const {
   getTasks,
   getTaskById,
@@ -25,21 +31,25 @@ router.get("/my-tasks", getMyTasks);
 router.get("/created-by-me", getCreatedByMe);
 
 // Task CRUD
-router.get("/", getTasks);
-router.get("/:id", getTaskById);
-router.post("/", createTask);
-router.put("/:id", updateTask);
-router.delete("/:id", deleteTask);
+// NOTE: list requires projectId; allow project member OR workspace member of that project.
+router.get("/", requireProjectOrWorkspaceMemberByProjectId, getTasks);
+router.post("/", requireProjectRole(["project-member", "project-manager"]), createTask);
 
-// Comments
-router.post("/:id/comments", addComment);
+// SECURITY: All task-specific routes MUST check task access
+// requireTaskAccess middleware ensures user is project/workspace member
+router.get("/:id", requireTaskAccess, getTaskById);
+router.put("/:id", requireTaskAccess, updateTask);
+router.delete("/:id", requireTaskAccess, deleteTask);
 
-// Tags
-router.get("/:id/tags", getTags);
-router.post("/:id/tags", addTag);
-router.delete("/:id/tags/:tagId", removeTag);
+// Comments - require task access
+router.post("/:id/comments", requireTaskAccess, addComment);
 
-// Coordinators
+// Tags - require task access
+router.get("/:id/tags", requireTaskAccess, getTags);
+router.post("/:id/tags", requireTaskAccess, addTag);
+router.delete("/:id/tags/:tagId", requireTaskAccess, removeTag);
+
+// Coordinators - require task access
 const {
   getCoordinators,
   addCoordinator,
@@ -47,9 +57,10 @@ const {
   reorderCoordinators,
 } = require("../controllers/coordinatorController");
 
-router.get("/:taskId/coordinators", getCoordinators);
-router.post("/:taskId/coordinators", addCoordinator);
-router.delete("/:taskId/coordinators/:userId", removeCoordinator);
-router.put("/:taskId/coordinators/reorder", reorderCoordinators);
+router.get("/:taskId/coordinators", requireTaskAccess, getCoordinators);
+router.post("/:taskId/coordinators", requireTaskAccess, addCoordinator);
+router.delete("/:taskId/coordinators/:userId", requireTaskAccess, removeCoordinator);
+router.put("/:taskId/coordinators/reorder", requireTaskAccess, reorderCoordinators);
 
 module.exports = router;
+

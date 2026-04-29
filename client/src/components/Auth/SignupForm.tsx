@@ -3,7 +3,7 @@
 import type React from "react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { useGoogleLogin } from "@react-oauth/google";
 import { useAuth } from "../../hooks/useAuth";
 import { authAPI } from "../../api/auth";
@@ -11,6 +11,14 @@ import { AlertCircle, Loader } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { cn } from "@/lib/utils";
+import {
+  authInputClass,
+  authLabelClass,
+  authLinkClass,
+  authPrimaryButtonClass,
+  authSocialButtonClass,
+} from "./authStyles";
 
 interface SignupFormData {
   userName: string;
@@ -74,19 +82,45 @@ export const SignupForm: React.FC = () => {
   });
 
   return (
-    <form
-      onSubmit={handleSubmit(onSubmit)}
-      className="w-full max-w-md space-y-4"
-    >
+    <form onSubmit={handleSubmit(onSubmit)} className="w-full space-y-5">
       {error && (
-        <div className="flex items-center gap-3 p-4 bg-error/10 border border-error rounded-lg">
-          <AlertCircle size={20} className="text-error" />
-          <p className="text-sm text-error">{error}</p>
+        <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3.5">
+          <AlertCircle size={18} className="shrink-0 text-red-600" />
+          <p className="text-sm font-medium text-red-800">{error}</p>
         </div>
       )}
 
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="firstName" className={authLabelClass}>
+            First name
+          </Label>
+          <Input
+            id="firstName"
+            {...register("firstName")}
+            type="text"
+            placeholder="John"
+            autoComplete="given-name"
+            className={cn(authInputClass)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="lastName" className={authLabelClass}>
+            Last name
+          </Label>
+          <Input
+            id="lastName"
+            {...register("lastName")}
+            type="text"
+            placeholder="Doe"
+            autoComplete="family-name"
+            className={cn(authInputClass)}
+          />
+        </div>
+      </div>
+
       <div>
-        <Label htmlFor="userName" className="block text-sm font-medium mb-2">
+        <Label htmlFor="userName" className={authLabelClass}>
           Username
         </Label>
         <Input
@@ -94,42 +128,18 @@ export const SignupForm: React.FC = () => {
           {...register("userName", { required: "Username is required" })}
           type="text"
           placeholder="johndoe"
-          className="w-full"
+          autoComplete="username"
+          className={cn(authInputClass)}
         />
         {errors.userName && (
-          <p className="text-xs text-error mt-1">{errors.userName.message}</p>
+          <p className="mt-1.5 text-xs font-medium text-red-600">
+            {errors.userName.message}
+          </p>
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <Label htmlFor="firstName" className="block text-sm font-medium mb-2">
-            First Name
-          </Label>
-          <Input
-            id="firstName"
-            {...register("firstName")}
-            type="text"
-            placeholder="John"
-            className="w-full"
-          />
-        </div>
-        <div>
-          <Label htmlFor="lastName" className="block text-sm font-medium mb-2">
-            Last Name
-          </Label>
-          <Input
-            id="lastName"
-            {...register("lastName")}
-            type="text"
-            placeholder="Doe"
-            className="w-full"
-          />
-        </div>
-      </div>
-
       <div>
-        <Label htmlFor="email" className="block text-sm font-medium mb-2">
+        <Label htmlFor="email" className={authLabelClass}>
           Email
         </Label>
         <Input
@@ -143,15 +153,18 @@ export const SignupForm: React.FC = () => {
           })}
           type="email"
           placeholder="you@example.com"
-          className="w-full"
+          autoComplete="email"
+          className={cn(authInputClass)}
         />
         {errors.email && (
-          <p className="text-xs text-error mt-1">{errors.email.message}</p>
+          <p className="mt-1.5 text-xs font-medium text-red-600">
+            {errors.email.message}
+          </p>
         )}
       </div>
 
       <div>
-        <Label htmlFor="password" className="block text-sm font-medium mb-2">
+        <Label htmlFor="password" className={authLabelClass}>
           Password
         </Label>
         <Input
@@ -165,16 +178,19 @@ export const SignupForm: React.FC = () => {
           })}
           type="password"
           placeholder="••••••"
-          className="w-full"
+          autoComplete="new-password"
+          className={cn(authInputClass)}
         />
         {errors.password && (
-          <p className="text-xs text-error mt-1">{errors.password.message}</p>
+          <p className="mt-1.5 text-xs font-medium text-red-600">
+            {errors.password.message}
+          </p>
         )}
       </div>
 
       <div>
-        <Label htmlFor="confirmPassword" className="block text-sm font-medium mb-2">
-          Confirm Password
+        <Label htmlFor="confirmPassword" className={authLabelClass}>
+          Confirm password
         </Label>
         <Input
           id="confirmPassword"
@@ -184,10 +200,11 @@ export const SignupForm: React.FC = () => {
           })}
           type="password"
           placeholder="••••••"
-          className="w-full"
+          autoComplete="new-password"
+          className={cn(authInputClass)}
         />
         {errors.confirmPassword && (
-          <p className="text-xs text-error mt-1">
+          <p className="mt-1.5 text-xs font-medium text-red-600">
             {errors.confirmPassword.message}
           </p>
         )}
@@ -195,34 +212,39 @@ export const SignupForm: React.FC = () => {
 
       <Button
         type="submit"
+        variant="ghost"
         disabled={loading}
-        className="w-full py-3.5 gradient-primary hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed text-background font-semibold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98]"
+        className={cn(
+          authPrimaryButtonClass,
+          "mt-1 flex items-center justify-center gap-2"
+        )}
       >
         {loading && <Loader size={18} className="animate-spin" />}
-        {loading ? "Creating account..." : "Sign Up"}
+        {loading ? "Creating account…" : "Create account"}
       </Button>
 
-      {/* Divider */}
-      <div className="relative py-4">
+      <div className="relative py-5">
         <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-border"></div>
+          <div className="w-full border-t border-slate-200" />
         </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-4 text-muted-foreground font-semibold">
+        <div className="relative flex justify-center text-xs uppercase tracking-wider">
+          <span className="bg-white px-4 font-medium text-slate-300">
             Or continue with
           </span>
         </div>
       </div>
 
-      {/* Google Sign Up */}
       <Button
         type="button"
+        variant="ghost"
         onClick={() => handleGoogleSignup()}
         disabled={loading}
-        variant="outline"
-        className="w-full py-3.5 bg-surface border-2 border-border hover:border-primary/50 hover:bg-surface-hover text-foreground font-semibold rounded-xl transition-all flex items-center justify-center gap-3 shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+        className={cn(
+          authSocialButtonClass,
+          "flex items-center justify-center gap-3 border border-slate-200"
+        )}
       >
-        <svg className="w-5 h-5" viewBox="0 0 24 24">
+        <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden>
           <path
             fill="#4285F4"
             d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -243,14 +265,11 @@ export const SignupForm: React.FC = () => {
         Continue with Google
       </Button>
 
-      <p className="text-center text-sm text-gray-600 dark:text-gray-400">
+      <p className="mt-8 text-center text-sm text-slate-500">
         Already have an account?{" "}
-        <a
-          href="/login"
-          className="text-primary hover:text-primary/80 font-semibold transition-colors"
-        >
-          Login
-        </a>
+        <Link to="/login" className={authLinkClass}>
+          Sign in
+        </Link>
       </p>
     </form>
   );

@@ -1,11 +1,12 @@
 import type React from "react";
 import { useState, useEffect } from "react";
-import { Plus, X, UserPlus } from "lucide-react";
+import { Plus, X, UserPlus, Users } from "lucide-react";
 import type { User } from "../../types";
+import { authAPI } from "../../api/auth";
 
 interface TaskCoordinatorsProps {
   coordinators: User[];
-  onAdd: (userId: string) => void;
+  onAdd: (userId: string, user?: User) => void;
   onRemove: (userId: string) => void;
   canEdit?: boolean;
 }
@@ -37,7 +38,6 @@ export const TaskCoordinators: React.FC<TaskCoordinatorsProps> = ({
 
       try {
         setLoading(true);
-        const { authAPI } = await import("../../api/auth");
         const users = await authAPI.searchUsers(searchQuery.trim());
         // Filter out users who are already coordinators
         const filtered = users.filter(
@@ -65,20 +65,26 @@ export const TaskCoordinators: React.FC<TaskCoordinatorsProps> = ({
         .includes(searchQuery.toLowerCase())
   );
 
-  const handleAddCoordinator = (userId: string) => {
-    onAdd(userId);
+  const handleAddCoordinator = (user: User) => {
+    onAdd(user.id, user);
     setIsAddingCoordinator(false);
     setSearchQuery("");
   };
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-3">
-        <label className="block text-sm font-medium">Coordinators</label>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            Coordinators
+          </span>
+        </div>
         {canEdit && (
           <button
+            type="button"
             onClick={() => setIsAddingCoordinator(true)}
-            className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors"
+            className="flex items-center gap-1 text-sm font-medium text-blue-600 transition-colors hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
           >
             <Plus size={14} />
             Add
@@ -94,7 +100,7 @@ export const TaskCoordinators: React.FC<TaskCoordinatorsProps> = ({
           coordinators.map((coordinator) => (
             <div
               key={coordinator.id}
-              className="flex items-center justify-between p-2 bg-muted/30 rounded-lg"
+              className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-background"
             >
               <div className="flex items-center gap-2">
                 {coordinator.avatarUrl ? (
@@ -123,8 +129,10 @@ export const TaskCoordinators: React.FC<TaskCoordinatorsProps> = ({
               </div>
               {canEdit && (
                 <button
+                  type="button"
                   onClick={() => onRemove(coordinator.id)}
-                  className="p-1 hover:bg-error/10 text-error rounded transition-colors"
+                  className="rounded-md p-1 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
+                  aria-label="Remove coordinator"
                 >
                   <X size={14} />
                 </button>
@@ -155,6 +163,7 @@ export const TaskCoordinators: React.FC<TaskCoordinatorsProps> = ({
                 <h3 className="font-semibold text-lg">Add Coordinator</h3>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setIsAddingCoordinator(false);
                   setSearchQuery("");
@@ -187,8 +196,9 @@ export const TaskCoordinators: React.FC<TaskCoordinatorsProps> = ({
                 ) : (
                   filteredUsers.map((user) => (
                     <button
+                      type="button"
                       key={user.id}
-                      onClick={() => handleAddCoordinator(user.id)}
+                      onClick={() => handleAddCoordinator(user)}
                       className="w-full flex items-center gap-3 p-3 hover:bg-muted rounded-lg transition-colors"
                     >
                       {user.avatarUrl ? (

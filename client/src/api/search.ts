@@ -1,4 +1,5 @@
 import client from "./client";
+import { unwrapApiResponse } from "./response";
 
 export interface SearchResult {
   id: string;
@@ -22,7 +23,7 @@ export const searchAPI = {
     const { data } = await client.get<SearchResponse>(
       `/api/search?q=${encodeURIComponent(query)}`
     );
-    return data.data || [];
+    return unwrapApiResponse<SearchResult[]>(data, []);
   },
 };
 

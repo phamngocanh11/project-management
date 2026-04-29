@@ -1,4 +1,5 @@
 import client from "./client";
+import { unwrapApiResponse } from "./response";
 
 interface UploadResponse {
   success: boolean;
@@ -23,7 +24,7 @@ export const uploadAPI = {
       },
     });
 
-    return data.data;
+    return unwrapApiResponse<any>(data);
   },
 
   // Upload multiple files
@@ -46,7 +47,7 @@ export const uploadAPI = {
       }
     );
 
-    return data.data;
+    return unwrapApiResponse<any[]>(data, []);
   },
 
   // Delete file
@@ -67,6 +68,6 @@ export const uploadAPI = {
       `/api/upload/attachments?${params.toString()}`
     );
 
-    return data.data || [];
+    return unwrapApiResponse<any[]>(data, []);
   },
 };

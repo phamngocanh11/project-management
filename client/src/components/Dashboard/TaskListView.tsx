@@ -7,6 +7,7 @@ import { Calendar, AlertCircle, Trash2, Edit2, Check, X } from "lucide-react";
 import { Protected } from "../Auth/Protected";
 import { usePermissions } from "../../hooks/usePermissions";
 import { TaskContextMenu } from "../Task/TaskContextMenu";
+import { cn } from "../../lib/utils";
 
 interface TaskListViewProps {
   tasks: Task[];
@@ -15,18 +16,21 @@ interface TaskListViewProps {
   onTaskUpdate?: (taskId: string, updates: Partial<Task>) => void;
 }
 
-const priorityColors = {
-  low: "bg-info/10 text-info border-info/30",
-  medium: "bg-warning/10 text-warning border-warning/30",
-  high: "bg-error/10 text-error border-error/30",
-  urgent: "bg-error/20 text-error border-error/50",
+const priorityDotClass = {
+  low: "bg-blue-500",
+  medium: "bg-orange-500",
+  high: "bg-amber-500",
+  urgent: "bg-red-500",
 };
 
-const statusColors = {
-  todo: "text-gray-600 dark:text-gray-400",
-  "in-progress": "text-primary",
-  "in-review": "text-accent",
-  done: "text-success",
+/** Ghost pill: tinted bg ~10%, bold label */
+const statusGhost = {
+  todo: "bg-slate-500/10 text-slate-800 font-semibold dark:bg-slate-400/15 dark:text-slate-100",
+  "in-progress":
+    "bg-blue-500/10 text-blue-800 font-semibold dark:bg-blue-400/15 dark:text-blue-200",
+  "in-review":
+    "bg-violet-500/10 text-violet-800 font-semibold dark:bg-violet-400/15 dark:text-violet-200",
+  done: "bg-emerald-500/10 text-emerald-800 font-semibold dark:bg-emerald-400/15 dark:text-emerald-200",
 };
 
 const statusLabels = {
@@ -57,7 +61,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
     taskId: string,
     field: "title" | "status" | "priority" | "dueDate",
     currentValue: string,
-    e: React.MouseEvent
+    e: React.MouseEvent,
   ) => {
     e.stopPropagation();
     if (!canEditProject()) return;
@@ -81,7 +85,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   const handleKeyDown = (
     e: React.KeyboardEvent,
     taskId: string,
-    field: string
+    field: string,
   ) => {
     if (e.key === "Enter") {
       saveEdit(taskId, field);
@@ -101,35 +105,35 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           <p className="text-gray-600 dark:text-gray-400">No tasks found</p>
         </div>
       ) : (
-        <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
-          <table className="w-full text-sm min-w-[600px]">
-            <thead className="bg-surface/50 border-b border-border">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]">
+            <thead className="border-b border-slate-200 bg-slate-50/80 dark:border-border dark:bg-muted/40">
               <tr>
-                <th className="text-left py-3 px-2 sm:px-4 font-medium text-gray-600 dark:text-gray-400">
+                <th className="px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-muted-foreground">
                   Task
                 </th>
-                <th className="text-left py-3 px-2 sm:px-4 font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
+                <th className="hidden px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-muted-foreground sm:table-cell">
                   Status
                 </th>
-                <th className="text-left py-3 px-2 sm:px-4 font-medium text-gray-600 dark:text-gray-400 hidden md:table-cell">
+                <th className="hidden px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-muted-foreground md:table-cell">
                   Priority
                 </th>
-                <th className="text-left py-3 px-2 sm:px-4 font-medium text-gray-600 dark:text-gray-400 hidden lg:table-cell">
+                <th className="hidden px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-muted-foreground lg:table-cell">
                   Assignee
                 </th>
-                <th className="text-left py-3 px-2 sm:px-4 font-medium text-gray-600 dark:text-gray-400 hidden md:table-cell">
-                  Due Date
+                <th className="hidden px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-muted-foreground md:table-cell">
+                  Due date
                 </th>
-                <th className="text-right py-3 px-2 sm:px-4 font-medium text-gray-600 dark:text-gray-400">
+                <th className="px-4 py-2.5 text-right text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-muted-foreground">
                   Actions
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {tasks.map((task) => (
                 <tr
                   key={task.id}
-                  className="hover:bg-surface/40 transition-colors cursor-pointer"
+                  className="border-b border-slate-100 dark:border-border/80 hover:bg-slate-50 dark:hover:bg-muted/30 transition-colors cursor-pointer"
                   onClick={() => onTaskClick?.(task)}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -147,7 +151,10 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                   >
                     {editingCell?.taskId === task.id &&
                     editingCell?.field === "title" ? (
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <div
+                        className="flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <input
                           type="text"
                           value={editValue}
@@ -171,88 +178,29 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       </div>
                     ) : (
                       <>
-                        <p className="font-medium line-clamp-1 hover:text-primary transition-colors">
+                        <p className="font-medium text-slate-900 dark:text-foreground line-clamp-1 hover:text-primary transition-colors">
                           {task.title}
                         </p>
                         {task.description && (
-                          <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-1">
+                          <p className="text-xs text-slate-500 dark:text-muted-foreground line-clamp-1">
                             {task.description}
                           </p>
                         )}
                       </>
                     )}
                   </td>
-                  <td className="py-3 px-4">
-                    {task.assignee ? (
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-xs font-medium">
-                          {task.assignee.userName?.[0]?.toUpperCase() || "?"}
-                        </div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400">
-                          {task.assignee.firstName && task.assignee.lastName
-                            ? `${task.assignee.firstName} ${task.assignee.lastName}`
-                            : task.assignee.userName}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-gray-600 dark:text-gray-400">
-                        Unassigned
-                      </span>
-                    )}
-                  </td>
                   <td
-                    className="py-3 px-4"
-                    onClick={(e) =>
-                      startEditing(task.id, "priority", task.priority, e)
-                    }
-                  >
-                    {editingCell?.taskId === task.id &&
-                    editingCell?.field === "priority" ? (
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                        <select
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          onKeyDown={(e) => handleKeyDown(e, task.id, "priority")}
-                          className="px-2 py-1 bg-input border border-primary rounded focus:outline-none text-sm"
-                          autoFocus
-                        >
-                          <option value="low">Low</option>
-                          <option value="medium">Medium</option>
-                          <option value="high">High</option>
-                          <option value="urgent">Urgent</option>
-                        </select>
-                        <button
-                          onClick={() => saveEdit(task.id, "priority")}
-                          className="p-1 hover:bg-success/10 text-success rounded"
-                        >
-                          <Check size={16} />
-                        </button>
-                        <button
-                          onClick={cancelEdit}
-                          className="p-1 hover:bg-error/10 text-error rounded"
-                        >
-                          <X size={16} />
-                        </button>
-                      </div>
-                    ) : (
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-medium border ${
-                          priorityColors[task.priority]
-                        } hover:opacity-80 cursor-pointer transition-opacity`}
-                      >
-                        {task.priority}
-                      </span>
-                    )}
-                  </td>
-                  <td
-                    className="py-3 px-4"
+                    className="py-3 px-4 hidden sm:table-cell"
                     onClick={(e) =>
                       startEditing(task.id, "status", task.status, e)
                     }
                   >
                     {editingCell?.taskId === task.id &&
                     editingCell?.field === "status" ? (
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <div
+                        className="flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <select
                           value={editValue}
                           onChange={(e) => setEditValue(e.target.value)}
@@ -280,33 +228,101 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       </div>
                     ) : (
                       <span
-                        className={`text-xs font-medium ${
-                          statusColors[task.status]
-                        } capitalize hover:underline cursor-pointer`}
+                        className={`inline-flex cursor-pointer rounded-full px-2.5 py-1 text-xs capitalize ${statusGhost[task.status]}`}
                       >
-                        {task.status.replace("-", " ")}
+                        {statusLabels[task.status]}
                       </span>
                     )}
                   </td>
                   <td
-                    className="py-3 px-4"
+                    className="py-3 px-4 hidden md:table-cell"
                     onClick={(e) =>
-                      startEditing(
-                        task.id,
-                        "dueDate",
-                        task.dueDate || "",
-                        e
-                      )
+                      startEditing(task.id, "priority", task.priority, e)
+                    }
+                  >
+                    {editingCell?.taskId === task.id &&
+                    editingCell?.field === "priority" ? (
+                      <div
+                        className="flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <select
+                          value={editValue}
+                          onChange={(e) => setEditValue(e.target.value)}
+                          onKeyDown={(e) =>
+                            handleKeyDown(e, task.id, "priority")
+                          }
+                          className="px-2 py-1 bg-input border border-primary rounded focus:outline-none text-sm"
+                          autoFocus
+                        >
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                          <option value="urgent">Urgent</option>
+                        </select>
+                        <button
+                          onClick={() => saveEdit(task.id, "priority")}
+                          className="p-1 hover:bg-success/10 text-success rounded"
+                        >
+                          <Check size={16} />
+                        </button>
+                        <button
+                          onClick={cancelEdit}
+                          className="p-1 hover:bg-error/10 text-error rounded"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold capitalize text-slate-800 dark:text-slate-100">
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 shrink-0 rounded-full",
+                            priorityDotClass[task.priority],
+                          )}
+                          aria-hidden
+                        />
+                        {task.priority}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 hidden lg:table-cell">
+                    {task.assignee ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-muted flex items-center justify-center text-xs font-medium text-slate-700 dark:text-foreground">
+                          {task.assignee.userName?.[0]?.toUpperCase() || "?"}
+                        </div>
+                        <span className="text-xs text-slate-600 dark:text-muted-foreground truncate max-w-[120px]">
+                          {task.assignee.firstName && task.assignee.lastName
+                            ? `${task.assignee.firstName} ${task.assignee.lastName}`
+                            : task.assignee.userName}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-500 dark:text-muted-foreground">
+                        Unassigned
+                      </span>
+                    )}
+                  </td>
+                  <td
+                    className="py-3 px-4 hidden md:table-cell"
+                    onClick={(e) =>
+                      startEditing(task.id, "dueDate", task.dueDate || "", e)
                     }
                   >
                     {editingCell?.taskId === task.id &&
                     editingCell?.field === "dueDate" ? (
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <div
+                        className="flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <input
                           type="date"
                           value={editValue}
                           onChange={(e) => setEditValue(e.target.value)}
-                          onKeyDown={(e) => handleKeyDown(e, task.id, "dueDate")}
+                          onKeyDown={(e) =>
+                            handleKeyDown(e, task.id, "dueDate")
+                          }
                           className="px-2 py-1 bg-input border border-primary rounded focus:outline-none text-sm"
                           autoFocus
                         />
@@ -336,8 +352,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       </span>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
+                  <td className="py-3 px-4 text-right align-middle">
+                    <div className="flex h-full min-h-10 items-center justify-end gap-2">
                       <Protected requirePermission={canEditProject}>
                         <button className="p-1 hover:bg-surface rounded transition-colors">
                           <Edit2 size={16} />

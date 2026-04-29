@@ -2,8 +2,11 @@
 
 const Workspace = require("../models/Workspace");
 const WorkspaceMember = require("../models/WorkspaceMember");
-const User = require("../models/User");
-const { transformWorkspace, transformWorkspaceMember, transformUser, transformProject } = require("../utils/transformData");
+const {
+  transformWorkspace,
+  transformWorkspaceMember,
+  transformProject,
+} = require("../utils/transformData");
 
 /**
  * @desc    Get all workspaces for current user
@@ -43,13 +46,19 @@ exports.getWorkspaces = async (req, res) => {
           // Add user's role in this workspace
           workspace.userRole = wm.role;
           
-          // Get projects count
-          const projectsCount = await Project.countDocuments({ workSpaceId: wm.workspaceId._id });
-          workspace.projects = Array(projectsCount).fill(null); // Just for length
-          
-          // Get members count
-          const membersCount = await WorkspaceMember.countDocuments({ workspaceId: wm.workspaceId._id });
-          workspace.members = Array(membersCount).fill(null); // Just for length
+          const projectDocs = await Project.find({ workSpaceId: wm.workspaceId._id })
+            .select("name workSpaceId statusId createdTime modifiedTime")
+            .sort({ modifiedTime: -1 })
+            .limit(12)
+            .lean();
+          workspace.projects = projectDocs
+            .map((p) => transformProject(p))
+            .filter(Boolean);
+
+          const membersCount = await WorkspaceMember.countDocuments({
+            workspaceId: wm.workspaceId._id,
+          });
+          workspace.members = Array(membersCount).fill(null);
         }
         return workspace;
       })
@@ -111,6 +120,8 @@ exports.getWorkspaceById = async (req, res) => {
     const transformedWorkspace = transformWorkspace(workspace);
     if (transformedWorkspace) {
       transformedWorkspace.members = members.map(transformWorkspaceMember);
+      // Add user's role in this workspace for frontend permissions
+      transformedWorkspace.userRole = membership.role;
     }
 
     res.json({
@@ -189,8 +200,22 @@ exports.updateWorkspace = async (req, res) => {
     const { id } = req.params;
     const { name, description } = req.body;
     const userId = req.user.id;
-
-    // TODO: Check if user is admin of this workspace
+    const membership = await WorkspaceMember.findOne({
+      workspaceId: id,
+      userId,
+    }).lean();
+    if (!membership) {
+      return res.status(403).json({
+        success: false,
+        error: "You don't have access to this workspace",
+      });
+    }
+    if (!["workspace-owner", "workspace-manager"].includes(membership.role)) {
+      return res.status(403).json({
+        success: false,
+        error: "Only workspace owner or manager can update workspace",
+      });
+    }
 
     const workspace = await Workspace.findByIdAndUpdate(
       id,
@@ -367,20 +392,12 @@ exports.addMember = async (req, res) => {
       const inviter = await User.findById(currentUserId).lean();
       const workspace = await Workspace.findById(id).lean();
       
-      console.log("🔔 Creating workspace member notification:", {
-        inviter: inviter ? inviter.userName : "not found",
-        workspace: workspace ? workspace.name : "not found",
-        newUserId: newUserId.toString(),
-        currentUserId: currentUserId.toString(),
-        isSameUser: newUserId.toString() === currentUserId.toString(),
-      });
-      
       if (inviter && workspace && newUserId.toString() !== currentUserId.toString()) {
         const inviterName = inviter.firstName && inviter.lastName 
           ? `${inviter.firstName} ${inviter.lastName}` 
           : inviter.userName;
         
-        const notification = await createNotification({
+        await createNotification({
           message: `${inviterName} added you to workspace: "${workspace.name}"`,
           type: "GENERAL",
           recipientId: newUserId,
@@ -388,14 +405,6 @@ exports.addMember = async (req, res) => {
           entityType: "WORKSPACE",
           entityId: id,
           createdBy: currentUserId,
-        });
-        
-        console.log("✅ Workspace member notification created:", notification._id);
-      } else {
-        console.log("⚠️ Skipping notification:", {
-          hasInviter: !!inviter,
-          hasWorkspace: !!workspace,
-          isSameUser: newUserId.toString() === currentUserId.toString(),
         });
       }
     } catch (error) {
@@ -449,15 +458,6 @@ exports.removeMember = async (req, res) => {
     
     const isOwner = ownerId === currentUserId?.toString();
     const isRemovingSelf = userId === currentUserId?.toString();
-
-    console.log('Remove member check:', {
-      workspaceId: id,
-      userId,
-      currentUserId,
-      ownerId,
-      isOwner,
-      isRemovingSelf,
-    });
 
     // OWNER can remove others, MEMBER can only remove self (leave)
     if (!isRemovingSelf && !isOwner) {

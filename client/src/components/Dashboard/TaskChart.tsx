@@ -1,43 +1,75 @@
-import type React from "react"
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts"
+import type React from "react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts";
+import { useResolvedDarkMode } from "../../hooks/useTheme";
 
 interface TaskChartProps {
-  data: Array<{ name: string; value: number }>
-  type?: "bar" | "pie"
+  data: Array<{ name: string; value: number }>;
+  type?: "bar" | "pie";
 }
 
-const COLORS = ["#3b82f6", "#06b6d4", "#10b981", "#f59e0b", "#ef4444"]
+const PIE_COLORS = [
+  "#6366f1",
+  "#818cf8",
+  "#a78bfa",
+  "#34d399",
+  "#fbbf24",
+];
 
 export const TaskChart: React.FC<TaskChartProps> = ({ data, type = "bar" }) => {
+  const isDark = useResolvedDarkMode();
+  const gridStroke = isDark ? "rgba(51, 65, 85, 0.5)" : "rgba(226, 232, 240, 0.9)";
+  const axisStroke = isDark ? "#94a3b8" : "#64748b";
+  const tooltipBg = isDark ? "rgba(15, 23, 42, 0.96)" : "rgba(255, 255, 255, 0.98)";
+  const tooltipBorder = isDark ? "rgba(51, 65, 85, 0.8)" : "rgba(226, 232, 240, 1)";
+
   return (
-    <div className="p-6 bg-surface border border-border rounded-lg">
-      <h3 className="font-semibold mb-4">Task Distribution</h3>
+    <div className="rounded-lg border border-slate-200 bg-card p-6 dark:border-slate-800">
+      <h3 className="mb-4 font-semibold text-slate-900 dark:text-slate-50">Task Distribution</h3>
       <ResponsiveContainer width="100%" height={300}>
         {type === "bar" ? (
           <BarChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-            <XAxis dataKey="name" stroke="rgba(255,255,255,0.5)" />
-            <YAxis stroke="rgba(255,255,255,0.5)" />
+            <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+            <XAxis dataKey="name" stroke={axisStroke} tick={{ fontSize: 12 }} />
+            <YAxis stroke={axisStroke} tick={{ fontSize: 12 }} />
             <Tooltip
               contentStyle={{
-                backgroundColor: "rgba(15, 23, 42, 0.95)",
-                border: "1px solid rgba(148, 163, 184, 0.2)",
+                backgroundColor: tooltipBg,
+                border: `1px solid ${tooltipBorder}`,
                 borderRadius: "8px",
               }}
             />
-            <Bar dataKey="value" fill="#3b82f6" radius={[8, 8, 0, 0]} />
+            <Bar dataKey="value" fill="#6366f1" radius={[8, 8, 0, 0]} />
           </BarChart>
         ) : (
           <PieChart>
-            <Pie data={data} cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={5} dataKey="value">
-              {data.map((entry, index) => (
-                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+            <Pie
+              data={data}
+              cx="50%"
+              cy="50%"
+              innerRadius={60}
+              outerRadius={100}
+              paddingAngle={5}
+              dataKey="value"
+            >
+              {data.map((_, index) => (
+                <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
               ))}
             </Pie>
             <Tooltip
               contentStyle={{
-                backgroundColor: "rgba(15, 23, 42, 0.95)",
-                border: "1px solid rgba(148, 163, 184, 0.2)",
+                backgroundColor: tooltipBg,
+                border: `1px solid ${tooltipBorder}`,
                 borderRadius: "8px",
               }}
             />
@@ -45,5 +77,5 @@ export const TaskChart: React.FC<TaskChartProps> = ({ data, type = "bar" }) => {
         )}
       </ResponsiveContainer>
     </div>
-  )
-}
+  );
+};

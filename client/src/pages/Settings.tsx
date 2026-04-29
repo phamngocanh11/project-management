@@ -1,47 +1,48 @@
 "use client";
 
-import type React from "react";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
+import type { FC, ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { useAuth } from "../hooks/useAuth";
 import { profileAPI } from "../api/profile";
 import {
   User as UserIcon,
-  Mail,
   Camera,
   Save,
   AlertCircle,
   CheckCircle,
   Lock,
   Bell,
-  Globe,
   Shield,
-  Monitor,
-  Smartphone,
-  Calendar,
-  Forward,
+  Eye,
+  EyeOff,
+  Briefcase,
+  Building2,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 
 interface ProfileFormData {
   firstName: string;
   lastName: string;
-  userName: string;
-  pronouns: string;
+  bio: string;
   jobTitle: string;
   department: string;
-  email: string;
-  aboutMe: string;
 }
 
-type SettingsTab =
-  | "profile"
-  | "notifications"
-  | "email"
-  | "account"
-  | "display"
-  | "apps";
+interface PasswordFormData {
+  oldPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
 
-export const SettingsPage: React.FC = () => {
+type SettingsTab = "profile" | "notifications" | "account";
+
+const PROFILE_FORM_ID = "settings-profile-form";
+
+export const SettingsPage: FC = () => {
   const { user, login } = useAuth();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [loading, setLoading] = useState(false);
@@ -50,39 +51,67 @@ export const SettingsPage: React.FC = () => {
     text: string;
   } | null>(null);
   const [previewAvatar, setPreviewAvatar] = useState<string | undefined>(
-    user?.avatarUrl ?? undefined
+    user?.avatarUrl ?? undefined,
   );
-  const [outOfOffice, setOutOfOffice] = useState({
-    enabled: false,
-    startDate: new Date().toISOString().split("T")[0],
-    endDate: new Date().toISOString().split("T")[0],
-    pushNotifications: false,
+  const [notificationSettings, setNotificationSettings] = useState({
+    taskAssigned: true,
+    taskUpdated: true,
+    commentMention: true,
+    projectUpdates: true,
   });
+  const [showOldPw, setShowOldPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Profile Form
   const {
     register: registerProfile,
     handleSubmit: handleSubmitProfile,
-    formState: { errors: profileErrors },
+    reset: resetProfileForm,
+    formState: { isDirty: isProfileDirty },
   } = useForm<ProfileFormData>({
     defaultValues: {
       firstName: user?.firstName || "",
       lastName: user?.lastName || "",
-      userName: user?.userName || "",
-      email: user?.email || "",
-      pronouns: "",
-      jobTitle: "",
-      department: "",
-      aboutMe: "",
+      bio: user?.bio || "",
+      jobTitle: user?.jobTitle || "",
+      department: user?.department || "",
     },
   });
+
+  const {
+    register: registerPassword,
+    handleSubmit: handleSubmitPassword,
+    reset: resetPasswordForm,
+  } = useForm<PasswordFormData>();
+
+  useEffect(() => {
+    if (!user) return;
+    resetProfileForm({
+      firstName: user.firstName || "",
+      lastName: user.lastName || "",
+      bio: user.bio || "",
+      jobTitle: user.jobTitle || "",
+      department: user.department || "",
+    });
+  }, [user, resetProfileForm]);
+
+  useEffect(() => {
+    setPreviewAvatar(user?.avatarUrl ?? undefined);
+  }, [user?.avatarUrl]);
+
+  const updateLocalUser = (updates: Partial<NonNullable<typeof user>>) => {
+    const token = localStorage.getItem("token") || "";
+    if (user && token) {
+      login({ ...user, ...updates }, token);
+    }
+  };
 
   const handleAvatarClick = () => {
     fileInputRef.current?.click();
   };
 
-  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -95,18 +124,14 @@ export const SettingsPage: React.FC = () => {
     try {
       setLoading(true);
       const result = await profileAPI.uploadAvatar(file);
+      setPreviewAvatar(result.avatarUrl);
       setMessage({ type: "success", text: "Avatar updated successfully!" });
-
-      if (user) {
-        login(
-          { ...user, avatarUrl: result.avatarUrl },
-          localStorage.getItem("token") || ""
-        );
-      }
-    } catch (error: any) {
+      updateLocalUser({ avatarUrl: result.avatarUrl });
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } } };
       setMessage({
         type: "error",
-        text: error.response?.data?.message || "Failed to upload avatar",
+        text: err.response?.data?.message || "Failed to upload avatar",
       });
       setPreviewAvatar(user?.avatarUrl ?? undefined);
     } finally {
@@ -117,583 +142,556 @@ export const SettingsPage: React.FC = () => {
   const onSubmitProfile = async (data: ProfileFormData) => {
     try {
       setLoading(true);
-      await profileAPI.updateProfile(data);
+      const updatedUser = await profileAPI.updateProfile(data);
       setMessage({ type: "success", text: "Profile updated successfully!" });
-
-      if (user) {
-        login({ ...user, ...data }, localStorage.getItem("token") || "");
-      }
-    } catch (error: any) {
+      updateLocalUser({
+        firstName: updatedUser.firstName,
+        lastName: updatedUser.lastName,
+        bio: updatedUser.bio,
+        jobTitle: updatedUser.jobTitle,
+        department: updatedUser.department,
+      });
+      resetProfileForm({
+        firstName: updatedUser.firstName || "",
+        lastName: updatedUser.lastName || "",
+        bio: updatedUser.bio || "",
+        jobTitle: updatedUser.jobTitle || "",
+        department: updatedUser.department || "",
+      });
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } } };
       setMessage({
         type: "error",
-        text: error.response?.data?.message || "Failed to update profile",
+        text: err.response?.data?.message || "Failed to update profile",
       });
     } finally {
       setLoading(false);
     }
   };
 
+  const handleDiscardProfile = () => {
+    if (!user) return;
+    resetProfileForm({
+      firstName: user.firstName || "",
+      lastName: user.lastName || "",
+      bio: user.bio || "",
+      jobTitle: user.jobTitle || "",
+      department: user.department || "",
+    });
+    setMessage(null);
+  };
+
+  const onSubmitPassword = async (data: PasswordFormData) => {
+    if (data.newPassword !== data.confirmPassword) {
+      setMessage({ type: "error", text: "Confirm password does not match." });
+      return;
+    }
+
+    try {
+      setLoading(true);
+      await profileAPI.changePassword(data.oldPassword, data.newPassword);
+      setMessage({ type: "success", text: "Password changed successfully!" });
+      resetPasswordForm();
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } } };
+      setMessage({
+        type: "error",
+        text: err.response?.data?.message || "Failed to change password",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const inputClass =
+    "w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-background dark:text-foreground";
+
+  const readOnlyInputClass =
+    "w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-400";
+
   const settingsMenu = [
     { id: "profile" as SettingsTab, label: "Profile", icon: UserIcon },
     { id: "notifications" as SettingsTab, label: "Notifications", icon: Bell },
-    { id: "email" as SettingsTab, label: "Email Forwarding", icon: Forward },
     { id: "account" as SettingsTab, label: "Account", icon: Lock },
-    { id: "display" as SettingsTab, label: "Display", icon: Monitor },
-    { id: "apps" as SettingsTab, label: "Apps", icon: Smartphone },
   ];
 
   return (
-    <div className="max-w-5xl mx-auto p-8">
-          {/* Header */}
-          <div className="mb-8">
-            <h1 className="text-3xl font-bold mb-1">Settings</h1>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Manage your account settings and preferences
-            </p>
-          </div>
+    <div className="relative mx-auto max-w-7xl px-4 pb-28 pt-8 sm:px-6 lg:px-8">
+      <div className="mb-8">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-foreground">
+          Settings
+        </h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-muted-foreground">
+          Manage your account and preferences
+        </p>
+      </div>
 
-          {/* Tabs Navigation */}
-          <div className="border-b border-border mb-8">
-            <div className="flex gap-1 overflow-x-auto">
-              {settingsMenu.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`flex items-center gap-2 px-4 py-3 border-b-2 transition-colors whitespace-nowrap ${
-                      isActive
-                        ? "border-primary text-primary font-medium"
-                        : "border-transparent text-gray-600 dark:text-gray-400 hover:text-foreground hover:border-gray-300"
-                    }`}
-                  >
-                    <Icon size={18} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Tab Content */}
-          <div>
-            {/* Message Banner */}
-            {message && (
-              <div
-                className={`flex items-center gap-3 p-4 rounded-lg mb-6 ${
-                  message.type === "success"
-                    ? "bg-success/10 text-success"
-                    : "bg-error/10 text-error"
-                }`}
-              >
-                {message.type === "success" ? (
-                  <CheckCircle size={20} />
-                ) : (
-                  <AlertCircle size={20} />
+      <div className="mb-8 border-b border-slate-200 dark:border-border">
+        <div className="flex gap-1 overflow-x-auto">
+          {settingsMenu.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={cn(
+                  "flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm transition-colors",
+                  isActive
+                    ? "border-blue-600 font-medium text-blue-600"
+                    : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:text-muted-foreground dark:hover:text-foreground",
                 )}
-                <span>{message.text}</span>
-              </div>
-            )}
+              >
+                <Icon size={18} strokeWidth={1.5} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-            {/* Profile Tab */}
-            {activeTab === "profile" && (
-              <div className="space-y-8">
-                <div>
-                  <h2 className="text-xl font-bold mb-2">Profile</h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Manage your personal information
-                  </p>
-                </div>
+      {message && (
+        <div
+          className={cn(
+            "mb-6 flex items-center gap-3 rounded-lg p-4",
+            message.type === "success"
+              ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+              : "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-200",
+          )}
+        >
+          {message.type === "success" ? (
+            <CheckCircle size={20} strokeWidth={1.5} />
+          ) : (
+            <AlertCircle size={20} strokeWidth={1.5} />
+          )}
+          <span className="text-sm">{message.text}</span>
+        </div>
+      )}
 
-                <form
-                  onSubmit={handleSubmitProfile(onSubmitProfile)}
-                  className="space-y-6"
-                >
-                  {/* Avatar Upload */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-3">
-                      Your photo
-                    </label>
-                    <div className="flex items-center gap-6">
-                      <div className="relative group">
-                        <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-border bg-surface">
-                          {previewAvatar ? (
-                            <img
-                              src={previewAvatar}
-                              alt="Avatar"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center bg-primary/10">
-                              <UserIcon size={32} className="text-primary" />
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleAvatarClick}
-                          className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                          <Camera size={24} className="text-white" />
-                        </button>
-                      </div>
-                      <div>
-                        <button
-                          type="button"
-                          onClick={handleAvatarClick}
-                          className="px-4 py-2 border border-border rounded-lg hover:bg-surface-hover transition-colors mb-2"
-                        >
-                          Upload your photo
-                        </button>
-                        <p className="text-xs text-gray-600 dark:text-gray-400">
-                          Photos help your teammates recognize you
-                        </p>
-                      </div>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleAvatarChange}
-                        className="hidden"
+      {/* Shared form width baseline */}
+      <div className="max-w-[720px]">
+        {activeTab === "profile" && (
+          <div className="space-y-8">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-foreground">
+                Profile
+              </h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-muted-foreground">
+                Manage your personal information
+              </p>
+            </div>
+
+            <form
+              id={PROFILE_FORM_ID}
+              onSubmit={handleSubmitProfile(onSubmitProfile)}
+              className="space-y-8"
+            >
+              <div>
+                <Label className="text-slate-700 dark:text-foreground">
+                  Photo
+                </Label>
+                <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    onClick={handleAvatarClick}
+                    className="group relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-slate-100 bg-surface text-left shadow-sm dark:border-slate-700"
+                  >
+                    {previewAvatar ? (
+                      <img
+                        src={previewAvatar}
+                        alt=""
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                        onError={() => setPreviewAvatar(undefined)}
                       />
-                    </div>
-                  </div>
-
-                  {/* Full Name */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-2">
-                      Your full name
-                    </label>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
-                          First name
-                        </label>
-                        <input
-                          {...registerProfile("firstName")}
-                          placeholder="First name"
-                          className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-primary/10">
+                        <UserIcon
+                          size={32}
+                          className="text-primary"
+                          strokeWidth={1.5}
                         />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
-                          Last name
-                        </label>
-                        <input
-                          {...registerProfile("lastName")}
-                          placeholder="Last name"
-                          className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Pronouns */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-2">
-                      Pronouns
-                    </label>
-                    <input
-                      {...registerProfile("pronouns")}
-                      placeholder="Third-person pronouns (e.g. she/her/hers)"
-                      className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
-                  </div>
-
-                  {/* Job Title */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-2">
-                      Job title
-                    </label>
-                    <input
-                      {...registerProfile("jobTitle")}
-                      placeholder="e.g. Product Manager"
-                      className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
-                  </div>
-
-                  {/* Department */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-2">
-                      Department or team
-                    </label>
-                    <input
-                      {...registerProfile("department")}
-                      placeholder="e.g. Engineering"
-                      className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
-                  </div>
-
-                  {/* Email */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-2">
-                      Email
-                    </label>
-                    <input
-                      {...registerProfile("email")}
-                      type="email"
-                      disabled
-                      className="w-full px-4 py-2.5 bg-surface border border-border rounded-lg text-gray-600 dark:text-gray-400 cursor-not-allowed"
-                    />
-                  </div>
-
-                  {/* About Me */}
-                  <div>
-                    <label className="block text-sm font-semibold mb-2">
-                      About me
-                    </label>
-                    <textarea
-                      {...registerProfile("aboutMe")}
-                      rows={4}
-                      placeholder="I usually work from 9am-5pm. Feel free to assign me a task with a due date anytime. Also, I love dogs!"
-                      className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 resize-none"
-                    />
-                  </div>
-
-                  {/* Out of Office */}
-                  <div className="border-t border-border pt-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <div>
-                        <h3 className="text-sm font-semibold">
-                          Set out of office
-                        </h3>
-                        <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                          Let your team know when you're away
-                        </p>
-                      </div>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={outOfOffice.enabled}
-                          onChange={(e) =>
-                            setOutOfOffice({
-                              ...outOfOffice,
-                              enabled: e.target.checked,
-                            })
-                          }
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/30 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                      </label>
-                    </div>
-
-                    {outOfOffice.enabled && (
-                      <div className="space-y-4 bg-surface p-4 rounded-lg">
-                        <div className="grid grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-xs font-medium mb-2">
-                              First day
-                            </label>
-                            <input
-                              type="date"
-                              value={outOfOffice.startDate}
-                              onChange={(e) =>
-                                setOutOfOffice({
-                                  ...outOfOffice,
-                                  startDate: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-medium mb-2">
-                              Last day
-                            </label>
-                            <input
-                              type="date"
-                              value={outOfOffice.endDate}
-                              onChange={(e) =>
-                                setOutOfOffice({
-                                  ...outOfOffice,
-                                  endDate: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm"
-                            />
-                          </div>
-                        </div>
-
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={outOfOffice.pushNotifications}
-                            onChange={(e) =>
-                              setOutOfOffice({
-                                ...outOfOffice,
-                                pushNotifications: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 text-primary rounded"
-                          />
-                          <span className="text-sm">
-                            Send push notifications while I'm away
-                          </span>
-                        </label>
-
-                        <div className="pt-3 border-t border-border">
-                          <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-                            Preview
-                          </p>
-                          <div className="flex items-center gap-3 p-3 bg-background rounded-lg">
-                            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                              <UserIcon size={20} className="text-primary" />
-                            </div>
-                            <div>
-                              <p className="font-medium text-sm">
-                                {user?.firstName} {user?.lastName}
-                              </p>
-                              <p className="text-xs text-gray-600 dark:text-gray-400">
-                                (away through today)
-                              </p>
-                            </div>
-                          </div>
-                        </div>
                       </div>
                     )}
-                  </div>
-
-                  {/* Save Button */}
-                  <div className="flex justify-end pt-4">
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="flex items-center gap-2 px-6 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
-                    >
-                      {loading ? (
-                        <>
-                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          Saving...
-                        </>
-                      ) : (
-                        <>
-                          <Save size={18} />
-                          Save Changes
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {/* Notifications Tab */}
-            {activeTab === "notifications" && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold mb-2">Notifications</h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Choose how you want to be notified
-                  </p>
-                </div>
-
-                <div className="space-y-4">
-                  <label className="flex items-center justify-between p-4 bg-surface rounded-lg cursor-pointer hover:bg-surface-hover transition-colors">
-                    <div>
-                      <p className="font-medium">Email Notifications</p>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Receive email updates about your tasks
-                      </p>
-                    </div>
-                    <input type="checkbox" className="w-5 h-5" defaultChecked />
-                  </label>
-
-                  <label className="flex items-center justify-between p-4 bg-surface rounded-lg cursor-pointer hover:bg-surface-hover transition-colors">
-                    <div>
-                      <p className="font-medium">Task Assignments</p>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Get notified when assigned to tasks
-                      </p>
-                    </div>
-                    <input type="checkbox" className="w-5 h-5" defaultChecked />
-                  </label>
-
-                  <label className="flex items-center justify-between p-4 bg-surface rounded-lg cursor-pointer hover:bg-surface-hover transition-colors">
-                    <div>
-                      <p className="font-medium">Comments & Mentions</p>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Get notified when someone mentions you
-                      </p>
-                    </div>
-                    <input type="checkbox" className="w-5 h-5" defaultChecked />
-                  </label>
-
-                  <label className="flex items-center justify-between p-4 bg-surface rounded-lg cursor-pointer hover:bg-surface-hover transition-colors">
-                    <div>
-                      <p className="font-medium">Project Updates</p>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Get notified about project changes
-                      </p>
-                    </div>
-                    <input type="checkbox" className="w-5 h-5" defaultChecked />
-                  </label>
-                </div>
-              </div>
-            )}
-
-            {/* Email Forwarding Tab */}
-            {activeTab === "email" && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold mb-2">Email Forwarding</h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Create tasks by email
-                  </p>
-                </div>
-
-                <div className="p-6 bg-surface rounded-lg border border-border">
-                  <div className="flex items-start gap-4">
-                    <Forward size={24} className="text-primary mt-1" />
-                    <div>
-                      <h3 className="font-medium mb-2">
-                        Your forwarding address
-                      </h3>
-                      <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                        Forward emails to this address to create tasks
-                      </p>
-                      <div className="flex items-center gap-3">
-                        <code className="px-4 py-2 bg-background border border-border rounded-lg text-sm">
-                          {user?.userName}@tasks.example.com
-                        </code>
-                        <button className="px-4 py-2 border border-border rounded-lg hover:bg-surface-hover transition-colors text-sm">
-                          Copy
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Account Tab */}
-            {activeTab === "account" && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold mb-2">Account</h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Manage your account security
-                  </p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="p-4 bg-surface rounded-lg">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium">Password</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Last changed 30 days ago
-                        </p>
-                      </div>
-                      <button className="px-4 py-2 border border-border rounded-lg hover:bg-surface-hover transition-colors">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-full bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+                      <Camera
+                        size={20}
+                        className="text-white"
+                        strokeWidth={1.5}
+                      />
+                      <span className="text-[11px] font-medium text-white">
                         Change
-                      </button>
+                      </span>
                     </div>
+                  </button>
+                  <div className="min-w-0">
+                    <p className="text-xs text-slate-400">
+                      JPG, GIF or PNG. Max 1MB recommended.
+                    </p>
                   </div>
-
-                  <div className="p-4 bg-surface rounded-lg">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium">Two-factor Authentication</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Add extra security to your account
-                        </p>
-                      </div>
-                      <button className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors">
-                        Enable
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-4 bg-error/10 rounded-lg border border-error/30">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-error">Delete Account</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Permanently delete your account and all data
-                        </p>
-                      </div>
-                      <button className="px-4 py-2 bg-error text-white rounded-lg hover:bg-error/90 transition-colors">
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Display Tab */}
-            {activeTab === "display" && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold mb-2">Display</h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Customize how you see content
-                  </p>
-                </div>
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-semibold mb-3">
-                      Language
-                    </label>
-                    <select className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
-                      <option>English</option>
-                      <option>Tiếng Việt</option>
-                      <option>日本語</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold mb-3">
-                      Timezone
-                    </label>
-                    <select className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
-                      <option>UTC +7 (Asia/Ho Chi Minh)</option>
-                      <option>UTC +0 (GMT)</option>
-                      <option>UTC -5 (EST)</option>
-                      <option>UTC -8 (PST)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold mb-3">
-                      First day of week
-                    </label>
-                    <select className="w-full px-4 py-2.5 bg-background border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
-                      <option>Monday</option>
-                      <option>Sunday</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Apps Tab */}
-            {activeTab === "apps" && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold mb-2">Apps</h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Connect third-party applications
-                  </p>
-                </div>
-
-                <div className="text-center py-12">
-                  <Smartphone
-                    size={48}
-                    className="mx-auto text-gray-400 mb-4"
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarChange}
+                    className="hidden"
                   />
-                  <p className="text-gray-600 dark:text-gray-400">
-                    No apps connected yet
-                  </p>
-                  <button className="mt-4 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors">
-                    Browse Apps
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="firstName"
+                    className="text-slate-700 dark:text-foreground"
+                  >
+                    First name
+                  </Label>
+                  <input
+                    id="firstName"
+                    {...registerProfile("firstName")}
+                    placeholder="First name"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="lastName"
+                    className="text-slate-700 dark:text-foreground"
+                  >
+                    Last name
+                  </Label>
+                  <input
+                    id="lastName"
+                    {...registerProfile("lastName")}
+                    placeholder="Last name"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="jobTitle"
+                    className="flex items-center gap-2 text-slate-700 dark:text-foreground"
+                  >
+                    <span className="text-slate-400">
+                      <UserIcon
+                        size={14}
+                        strokeWidth={1.5}
+                        className="inline"
+                      />
+                    </span>
+                    Job title
+                  </Label>
+                  <input
+                    id="jobTitle"
+                    {...registerProfile("jobTitle")}
+                    placeholder="e.g. Project Manager"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="department"
+                    className="flex items-center gap-2 text-slate-700 dark:text-foreground"
+                  >
+                    <Building2
+                      size={14}
+                      strokeWidth={1.5}
+                      className="shrink-0 text-slate-400"
+                    />
+                    Department
+                  </Label>
+                  <input
+                    id="department"
+                    {...registerProfile("department")}
+                    placeholder="e.g. Product Team"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="username-ro"
+                  className="text-slate-700 dark:text-foreground"
+                >
+                  Username
+                </Label>
+                <input
+                  id="username-ro"
+                  value={user?.userName || ""}
+                  disabled
+                  readOnly
+                  className={readOnlyInputClass}
+                />
+                <p className="text-xs text-slate-400">
+                  Username can’t be changed.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="email-ro"
+                  className="text-slate-700 dark:text-foreground"
+                >
+                  Email
+                </Label>
+                <input
+                  id="email-ro"
+                  value={user?.email || ""}
+                  disabled
+                  readOnly
+                  className={readOnlyInputClass}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="bio"
+                  className="text-slate-700 dark:text-foreground"
+                >
+                  Bio
+                </Label>
+                <textarea
+                  id="bio"
+                  {...registerProfile("bio")}
+                  rows={4}
+                  placeholder="Write a short introduction for your teammates."
+                  className={cn(inputClass, "resize-none")}
+                />
+              </div>
+            </form>
+          </div>
+        )}
+
+        {activeTab === "notifications" && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-foreground">
+                Notifications
+              </h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-muted-foreground">
+                Choose how you want to be notified
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {(
+                [
+                  {
+                    key: "projectUpdates" as const,
+                    title: "Email notifications",
+                    desc: "Receive summary emails about your workspaces",
+                  },
+                  {
+                    key: "taskAssigned" as const,
+                    title: "Task assignments",
+                    desc: "Get notified when assigned to tasks",
+                  },
+                  {
+                    key: "commentMention" as const,
+                    title: "Comments & mentions",
+                    desc: "Get notified when someone mentions you",
+                  },
+                  {
+                    key: "taskUpdated" as const,
+                    title: "Project updates",
+                    desc: "Get notified about project changes",
+                  },
+                ] as const
+              ).map((row) => (
+                <div
+                  key={row.key}
+                  className="flex items-center justify-between gap-4 rounded-xl border border-slate-100 bg-white p-4 dark:border-slate-800 dark:bg-card"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 dark:text-foreground">
+                      {row.title}
+                    </p>
+                    <p className="mt-0.5 text-sm text-slate-500 dark:text-muted-foreground">
+                      {row.desc}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={notificationSettings[row.key]}
+                    onCheckedChange={(checked) =>
+                      setNotificationSettings((prev) => ({
+                        ...prev,
+                        [row.key]: checked,
+                      }))
+                    }
+                    aria-label={row.title}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "account" && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-foreground">
+                Account
+              </h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-muted-foreground">
+                Manage your account security
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleSubmitPassword(onSubmitPassword)}
+              className="max-w-[400px] space-y-4"
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="old-pw">Current password</Label>
+                <div className="relative">
+                  <input
+                    id="old-pw"
+                    type={showOldPw ? "text" : "password"}
+                    {...registerPassword("oldPassword", { required: true })}
+                    className={cn(inputClass, "pr-11")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOldPw((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label={showOldPw ? "Hide password" : "Show password"}
+                  >
+                    {showOldPw ? (
+                      <EyeOff size={18} strokeWidth={1.5} />
+                    ) : (
+                      <Eye size={18} strokeWidth={1.5} />
+                    )}
                   </button>
                 </div>
               </div>
-            )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="new-pw">New password</Label>
+                <div className="relative">
+                  <input
+                    id="new-pw"
+                    type={showNewPw ? "text" : "password"}
+                    {...registerPassword("newPassword", {
+                      required: true,
+                      minLength: 6,
+                    })}
+                    className={cn(inputClass, "pr-11")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPw((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label={showNewPw ? "Hide password" : "Show password"}
+                  >
+                    {showNewPw ? (
+                      <EyeOff size={18} strokeWidth={1.5} />
+                    ) : (
+                      <Eye size={18} strokeWidth={1.5} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="confirm-pw">Confirm new password</Label>
+                <div className="relative">
+                  <input
+                    id="confirm-pw"
+                    type={showConfirmPw ? "text" : "password"}
+                    {...registerPassword("confirmPassword", { required: true })}
+                    className={cn(inputClass, "pr-11")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPw((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label={
+                      showConfirmPw ? "Hide password" : "Show password"
+                    }
+                  >
+                    {showConfirmPw ? (
+                      <EyeOff size={18} strokeWidth={1.5} />
+                    ) : (
+                      <Eye size={18} strokeWidth={1.5} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="bg-blue-600 text-white hover:bg-blue-700"
+                >
+                  <Shield size={16} strokeWidth={1.5} />
+                  {loading ? "Updating…" : "Update password"}
+                </Button>
+              </div>
+            </form>
+
+            <div className="max-w-[720px] rounded-xl border border-slate-100 bg-white p-4 dark:border-slate-800 dark:bg-card">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-medium text-slate-900 dark:text-foreground">
+                    Two-factor authentication
+                  </p>
+                  <p className="mt-0.5 text-sm text-slate-500 dark:text-muted-foreground">
+                    Not available in this version yet.
+                  </p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600 dark:bg-muted dark:text-muted-foreground">
+                  Planned
+                </span>
+              </div>
+            </div>
           </div>
+        )}
+      </div>
+
+      {/* Fixed save bar — profile only, when dirty */}
+      {activeTab === "profile" && isProfileDirty && (
+        <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-slate-200/80 bg-background/95 px-4 py-3 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur-md dark:border-border dark:shadow-none">
+          <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-slate-600 dark:text-muted-foreground">
+              You have unsaved changes
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleDiscardProfile}
+              >
+                Discard
+              </Button>
+              <Button
+                type="submit"
+                form={PROFILE_FORM_ID}
+                disabled={loading}
+                className="bg-blue-600 text-white hover:bg-blue-700"
+              >
+                {loading ? (
+                  <>
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Saving…
+                  </>
+                ) : (
+                  <>
+                    <Save size={16} strokeWidth={1.5} />
+                    Save changes
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

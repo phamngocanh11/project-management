@@ -1,65 +1,58 @@
 import type React from "react";
 import { useState, useEffect } from "react";
-import { Save, Plus, Trash2, Users, Shield, Settings as SettingsIcon } from "lucide-react";
+import { Save, Plus, Users, Settings as SettingsIcon } from "lucide-react";
 import type { Project } from "../../types";
-import { projectAPI } from "../../api/workspaces";
 
 interface ProjectSettingsProps {
   project: Project;
-  onUpdate: (updates: Partial<Project>) => void;
+  onUpdate: (updates: Partial<Project>) => Promise<void> | void;
+  onOpenInviteMember?: () => void;
 }
 
-type SettingsTab = "general" | "members" | "permissions";
-
-interface StatusAndImportanceData {
-  taskGroupStatus: { id: string; name: string; color?: string; backgroundColor?: string };
-  projectGroupStatus: { id: string; name: string; color?: string; backgroundColor?: string };
-  groupImportance: { id: string; name: string };
-  taskStatuses: Array<{ id: string; name: string; color?: string; backgroundColor?: string; index: number }>;
-  projectStatuses: Array<{ id: string; name: string; color?: string; backgroundColor?: string; index: number }>;
-  importanceLevels: Array<{ id: string; name: string; color?: string; backgroundColor?: string; index: number }>;
-}
+type SettingsTab = "general" | "members";
 
 export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
   project,
   onUpdate,
+  onOpenInviteMember,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description || "");
-  const [statusAndImportanceData, setStatusAndImportanceData] = useState<StatusAndImportanceData | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (project?.id) {
-      const loadStatusAndImportance = async () => {
-        try {
-          setLoading(true);
-          const data = await projectAPI.getStatusAndImportanceGroups(project.id);
-          setStatusAndImportanceData(data);
-        } catch (err) {
-          console.error("Failed to load status and importance groups:", err);
-        } finally {
-          setLoading(false);
-        }
-      };
-      loadStatusAndImportance();
-    }
-  }, [project?.id]);
+  const [status, setStatus] = useState<Project["status"]>(project.status);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     setName(project.name);
     setDescription(project.description || "");
+    setStatus(project.status);
   }, [project]);
 
-  const handleSave = () => {
-    onUpdate({ name, description });
+  const handleSave = async () => {
+    if (!name.trim()) {
+      setSaveMessage({ type: "error", text: "Project name is required." });
+      return;
+    }
+
+    try {
+      setIsSaving(true);
+      setSaveMessage(null);
+      await onUpdate({ name: name.trim(), description: description.trim(), status });
+      setSaveMessage({ type: "success", text: "Project settings updated successfully." });
+    } catch {
+      setSaveMessage({ type: "error", text: "Failed to update project settings." });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const tabs = [
     { id: "general", label: "General", icon: SettingsIcon },
     { id: "members", label: "Members", icon: Users },
-    { id: "permissions", label: "Permissions", icon: Shield },
   ];
 
   return (
@@ -113,127 +106,40 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
                   rows={3}
                 />
               </div>
+              <div>
+                <label className="block text-sm font-medium mb-2">Status</label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as Project["status"])}
+                  className="w-full px-4 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary"
+                >
+                  <option value="active">Active</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          {loading ? (
-            <div className="flex items-center justify-center py-8">
-              <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-            </div>
-          ) : statusAndImportanceData ? (
-            <>
-              <div className="bg-card border border-border rounded-lg p-6">
-                <h3 className="font-semibold mb-2">Task Status Group</h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {statusAndImportanceData.taskGroupStatus.name}
-                </p>
-                <h4 className="text-sm font-medium mb-3">Task Statuses</h4>
-                <div className="space-y-2">
-                  {statusAndImportanceData.taskStatuses.map((status) => (
-                    <div
-                      key={status.id}
-                      className="flex items-center justify-between p-3 bg-muted/30 rounded-lg"
-                      style={{
-                        borderLeft: status.color ? `3px solid ${status.color}` : undefined,
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span>{status.name}</span>
-                        {status.color && (
-                          <span
-                            className="w-4 h-4 rounded-full"
-                            style={{ backgroundColor: status.color }}
-                          />
-                        )}
-                      </div>
-                      <span className="text-xs text-muted-foreground">Index: {status.index}</span>
-                    </div>
-                  ))}
-                  {statusAndImportanceData.taskStatuses.length === 0 && (
-                    <p className="text-sm text-muted-foreground py-2">No task statuses configured</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="bg-card border border-border rounded-lg p-6">
-                <h3 className="font-semibold mb-2">Project Status Group</h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {statusAndImportanceData.projectGroupStatus.name}
-                </p>
-                <h4 className="text-sm font-medium mb-3">Project Statuses</h4>
-                <div className="space-y-2">
-                  {statusAndImportanceData.projectStatuses.map((status) => (
-                    <div
-                      key={status.id}
-                      className="flex items-center justify-between p-3 bg-muted/30 rounded-lg"
-                      style={{
-                        borderLeft: status.color ? `3px solid ${status.color}` : undefined,
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span>{status.name}</span>
-                        {status.color && (
-                          <span
-                            className="w-4 h-4 rounded-full"
-                            style={{ backgroundColor: status.color }}
-                          />
-                        )}
-                      </div>
-                      <span className="text-xs text-muted-foreground">Index: {status.index}</span>
-                    </div>
-                  ))}
-                  {statusAndImportanceData.projectStatuses.length === 0 && (
-                    <p className="text-sm text-muted-foreground py-2">No project statuses configured</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="bg-card border border-border rounded-lg p-6">
-                <h3 className="font-semibold mb-2">Importance Group</h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {statusAndImportanceData.groupImportance.name}
-                </p>
-                <h4 className="text-sm font-medium mb-3">Importance Levels</h4>
-                <div className="space-y-2">
-                  {statusAndImportanceData.importanceLevels.map((importance) => (
-                    <div
-                      key={importance.id}
-                      className="flex items-center justify-between p-3 bg-muted/30 rounded-lg"
-                      style={{
-                        borderLeft: importance.color ? `3px solid ${importance.color}` : undefined,
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span>{importance.name}</span>
-                        {importance.color && (
-                          <span
-                            className="w-4 h-4 rounded-full"
-                            style={{ backgroundColor: importance.color }}
-                          />
-                        )}
-                      </div>
-                      <span className="text-xs text-muted-foreground">Index: {importance.index}</span>
-                    </div>
-                  ))}
-                  {statusAndImportanceData.importanceLevels.length === 0 && (
-                    <p className="text-sm text-muted-foreground py-2">No importance levels configured</p>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="bg-card border border-border rounded-lg p-6">
-              <p className="text-sm text-muted-foreground">Failed to load status and importance groups</p>
+          {saveMessage && (
+            <div
+              className={`rounded-lg border px-4 py-3 text-sm ${
+                saveMessage.type === "success"
+                  ? "border-success/30 bg-success/10 text-success"
+                  : "border-error/30 bg-error/10 text-error"
+              }`}
+            >
+              {saveMessage.text}
             </div>
           )}
 
           <div className="flex justify-end">
             <button
               onClick={handleSave}
-              className="flex items-center gap-2 px-6 py-2 bg-primary hover:bg-primary/90 text-background rounded-lg font-medium transition-colors"
+              disabled={isSaving}
+              className="flex items-center gap-2 px-6 py-2 bg-primary hover:bg-primary/90 text-background rounded-lg font-medium transition-colors disabled:opacity-60"
             >
               <Save size={18} />
-              Save Changes
+              {isSaving ? "Saving..." : "Save Changes"}
             </button>
           </div>
         </div>
@@ -244,53 +150,48 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
           <div className="bg-card border border-border rounded-lg p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold">Project Members</h3>
-              <button className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-background rounded-lg font-medium transition-colors">
+              <button
+                type="button"
+                onClick={() => onOpenInviteMember?.()}
+                className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-background rounded-lg font-medium transition-colors"
+              >
                 <Plus size={18} />
                 Invite Member
               </button>
             </div>
-            <p className="text-sm text-muted-foreground">
-              Manage who has access to this project and their roles.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {activeTab === "permissions" && (
-        <div className="space-y-6">
-          <div className="bg-card border border-border rounded-lg p-6">
-            <h3 className="font-semibold mb-4">Role Permissions</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              Configure what each role can do in this project.
-            </p>
-            <div className="space-y-4">
-              {["Project Manager", "Project Member", "Viewer"].map((role) => (
-                <div key={role} className="p-4 bg-muted/30 rounded-lg">
-                  <p className="font-medium mb-2">{role}</p>
-                  <div className="space-y-2 text-sm">
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" defaultChecked />
-                      <span>View tasks</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" defaultChecked={role !== "Viewer"} />
-                      <span>Create tasks</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" defaultChecked={role === "Project Manager"} />
-                      <span>Delete tasks</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" defaultChecked={role === "Project Manager"} />
-                      <span>Manage members</span>
-                    </label>
-                  </div>
-                </div>
-              ))}
+            <div className="space-y-3">
+              {project.members?.length ? (
+                project.members.map((member) => {
+                  const displayName = member.user
+                    ? member.user.firstName && member.user.lastName
+                      ? `${member.user.firstName} ${member.user.lastName}`
+                      : member.user.userName
+                    : member.userId;
+                  return (
+                    <div
+                      key={member.userId}
+                      className="flex items-center justify-between p-3 bg-muted/30 rounded-lg"
+                    >
+                      <div>
+                        <p className="font-medium">{displayName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {member.user?.email || "No email"}
+                        </p>
+                      </div>
+                      <span className="text-xs px-2 py-1 rounded-full bg-primary/10 text-primary">
+                        {member.projectRole}
+                      </span>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-sm text-muted-foreground">No members yet.</p>
+              )}
             </div>
           </div>
         </div>
       )}
+
     </div>
   );
 };

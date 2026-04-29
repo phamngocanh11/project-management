@@ -109,14 +109,16 @@ export const NotificationCenter: React.FC = () => {
   }, []);
 
   // Initialize WebSocket connection
-  const { isConnected, connectionStatus } = useSocket(
-    handleRealtimeNotification,
-    {
-      autoConnect: true,
-      reconnectionDelay: 3000,
-      maxReconnectionAttempts: 5,
-    }
-  );
+  const socket = useSocket();
+  const isConnected = socket.isConnected();
+  const connectionStatus = isConnected ? "connected" : "disconnected";
+
+  useEffect(() => {
+    socket.onNotification(handleRealtimeNotification);
+    return () => {
+      socket.removeAllListeners();
+    };
+  }, [socket, handleRealtimeNotification]);
 
   // Request notification permission on mount
   useEffect(() => {
@@ -277,12 +279,11 @@ export const NotificationCenter: React.FC = () => {
                       <p className="font-medium text-sm">
                         {notification.title}
                       </p>
-                      <p className="font-medium line-clamp-1">{notif.title}</p>
                       <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">
-                        {notif.message}
+                        {notification.message}
                       </p>
                       <p className="text-xs text-gray-600 dark:text-gray-400 mt-2">
-                        {new Date(notif.createdAt).toLocaleString()}
+                        {notification.timestamp.toLocaleString()}
                       </p>
                     </div>
                     <button

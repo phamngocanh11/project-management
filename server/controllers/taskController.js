@@ -26,12 +26,16 @@ exports.getTasks = async (req, res) => {
     const filter = {};
     if (projectId) {
       // Validate MongoDB ObjectId format (24 hex characters)
-      if (typeof projectId === 'string' && /^[0-9a-fA-F]{24}$/.test(projectId)) {
+      if (
+        typeof projectId === "string" &&
+        /^[0-9a-fA-F]{24}$/.test(projectId)
+      ) {
         filter.projectId = projectId;
       } else {
         return res.status(400).json({
           success: false,
-          error: "Invalid projectId format. Expected MongoDB ObjectId (24 hex characters).",
+          error:
+            "Invalid projectId format. Expected MongoDB ObjectId (24 hex characters).",
         });
       }
     }
@@ -51,6 +55,46 @@ exports.getTasks = async (req, res) => {
       .lean();
 
     const total = await Task.countDocuments(filter);
+
+    // Attach coordinators + tags so frontend can do richer filtering (calendar conflicts, tags, etc.)
+    if (tasks.length > 0) {
+      const taskIds = tasks.map((t) => t._id);
+
+      const [coordinatorRows, taskTagRows] = await Promise.all([
+        TaskCoordinator.find({ taskId: { $in: taskIds } })
+          .populate("userId", "userName email firstName lastName avatarUrl")
+          .lean(),
+        TaskTag.find({ taskId: { $in: taskIds } })
+          .populate("tagId", "name color backgroundColor")
+          .sort({ index: 1 })
+          .lean(),
+      ]);
+
+      const coordinatorsByTaskId = new Map();
+      for (const row of coordinatorRows) {
+        const taskIdStr = row.taskId?.toString?.() ?? row.taskId;
+        if (!taskIdStr) continue;
+        if (!coordinatorsByTaskId.has(taskIdStr))
+          coordinatorsByTaskId.set(taskIdStr, []);
+        // `userId` is populated here (lean), so we can pass it through transformUser.
+        coordinatorsByTaskId.get(taskIdStr).push(row.userId);
+      }
+
+      const tagsByTaskId = new Map();
+      for (const row of taskTagRows) {
+        const taskIdStr = row.taskId?.toString?.() ?? row.taskId;
+        if (!taskIdStr) continue;
+        if (!tagsByTaskId.has(taskIdStr)) tagsByTaskId.set(taskIdStr, []);
+        // `tagId` is populated here (lean), so transformTask can read `tag.name`.
+        tagsByTaskId.get(taskIdStr).push(row.tagId);
+      }
+
+      for (const t of tasks) {
+        const taskIdStr = t._id?.toString?.() ?? t._id;
+        t.coordinators = coordinatorsByTaskId.get(taskIdStr) || [];
+        t.tags = tagsByTaskId.get(taskIdStr) || [];
+      }
+    }
 
     // Transform tasks to frontend format
     const transformedTasks = tasks.map(transformTask).filter(Boolean);
@@ -80,11 +124,14 @@ exports.getTasks = async (req, res) => {
 /**
  * @desc    Get task by ID with full details
  * @route   GET /api/tasks/:id
- * @access  Private
+ * @access  Private (requireTaskAccess middleware)
  */
 exports.getTaskById = async (req, res) => {
   try {
     const { id } = req.params;
+
+    // Task already loaded and permission checked by requireTaskAccess middleware
+    // Just need to populate and add related data
 
     const task = await Task.findById(id)
       .populate("assigneeId", "userName email firstName lastName avatarUrl")
@@ -148,6 +195,13 @@ exports.getTaskById = async (req, res) => {
     // Transform task to frontend format
     const transformedTask = transformTask(task);
 
+    // Add user's role for this task (for frontend permissions)
+    if (req.projectMembership) {
+      transformedTask.userRole = req.projectMembership.role;
+    } else if (req.workspaceMembership) {
+      transformedTask.userRole = req.workspaceMembership.role;
+    }
+
     res.json({
       success: true,
       data: transformedTask,
@@ -195,69 +249,97 @@ exports.createTask = async (req, res) => {
 
     // Convert userId to ObjectId if needed (needed for status creation)
     const mongoose = require("mongoose");
-    const userIdObjectId = typeof userId === 'string' ? new mongoose.Types.ObjectId(userId) : userId;
+    const userIdObjectId =
+      typeof userId === "string" ? new mongoose.Types.ObjectId(userId) : userId;
 
     // If statusId is a string (status name), find the actual Status document
     let actualStatusId = statusId;
-    if (statusId && typeof statusId === 'string' && !/^[0-9a-fA-F]{24}$/.test(statusId)) {
+    if (
+      statusId &&
+      typeof statusId === "string" &&
+      !/^[0-9a-fA-F]{24}$/.test(statusId)
+    ) {
       // It's a status name like "todo", "in-progress", etc.
       // Get project to find taskGroupStatusId
       const { Project } = require("../models");
       const project = await Project.findById(projectId).lean();
-      
+
       if (project && project.taskGroupStatusId) {
         const { Status } = require("../models");
         const statusNameMap = {
-          'todo': 'To Do',
-          'in-progress': 'In Progress',
-          'in-review': 'In Review',
-          'done': 'Done',
+          todo: "To Do",
+          "in-progress": "In Progress",
+          "in-review": "In Review",
+          done: "Done",
         };
-        
-        const actualStatusName = statusNameMap[statusId.toLowerCase()] || statusId;
-        const statusDoc = await Status.findOne({ 
+
+        const actualStatusName =
+          statusNameMap[statusId.toLowerCase()] || statusId;
+        const statusDoc = await Status.findOne({
           name: actualStatusName,
-          groupStatusId: project.taskGroupStatusId
+          groupStatusId: project.taskGroupStatusId,
         });
-        
+
         if (statusDoc) {
           actualStatusId = statusDoc._id;
         } else {
           // If status not found, try to find any status with that name in the group
-          const fallbackStatus = await Status.findOne({ 
-            groupStatusId: project.taskGroupStatusId 
+          const fallbackStatus = await Status.findOne({
+            groupStatusId: project.taskGroupStatusId,
           }).sort({ index: 1 });
-          
+
           if (fallbackStatus) {
             actualStatusId = fallbackStatus._id;
           } else {
             // Create default statuses if they don't exist
             const defaultStatuses = [
-              { name: 'To Do', index: 0, color: '#6b7280', backgroundColor: '#f3f4f6' },
-              { name: 'In Progress', index: 1, color: '#3b82f6', backgroundColor: '#dbeafe' },
-              { name: 'In Review', index: 2, color: '#f59e0b', backgroundColor: '#fef3c7' },
-              { name: 'Done', index: 3, color: '#10b981', backgroundColor: '#d1fae5' },
+              {
+                name: "To Do",
+                index: 0,
+                color: "#6b7280",
+                backgroundColor: "#f3f4f6",
+              },
+              {
+                name: "In Progress",
+                index: 1,
+                color: "#3b82f6",
+                backgroundColor: "#dbeafe",
+              },
+              {
+                name: "In Review",
+                index: 2,
+                color: "#f59e0b",
+                backgroundColor: "#fef3c7",
+              },
+              {
+                name: "Done",
+                index: 3,
+                color: "#10b981",
+                backgroundColor: "#d1fae5",
+              },
             ];
-            
+
             const createdStatuses = await Status.insertMany(
-              defaultStatuses.map(status => ({
+              defaultStatuses.map((status) => ({
                 ...status,
                 groupStatusId: project.taskGroupStatusId,
                 createdBy: userIdObjectId,
-              }))
+              })),
             );
-            
+
             // Use the status that matches the requested one, or first one as fallback
-            const matchingStatus = createdStatuses.find(s => {
+            const matchingStatus = createdStatuses.find((s) => {
               const statusNameMap = {
-                'todo': 'To Do',
-                'in-progress': 'In Progress',
-                'in-review': 'In Review',
-                'done': 'Done',
+                todo: "To Do",
+                "in-progress": "In Progress",
+                "in-review": "In Review",
+                done: "Done",
               };
-              return s.name === (statusNameMap[statusId.toLowerCase()] || statusId);
+              return (
+                s.name === (statusNameMap[statusId.toLowerCase()] || statusId)
+              );
             });
-            
+
             actualStatusId = matchingStatus?._id || createdStatuses[0]._id;
           }
         }
@@ -266,19 +348,111 @@ exports.createTask = async (req, res) => {
 
     // Map priority from frontend format to backend format
     let actualPriority = priority || "Medium";
-    if (priority && typeof priority === 'string') {
+    if (priority && typeof priority === "string") {
       const priorityMap = {
-        'low': 'Low',
-        'medium': 'Medium',
-        'high': 'High',
-        'urgent': 'Highest'
+        low: "Low",
+        medium: "Medium",
+        high: "High",
+        urgent: "Highest",
       };
       actualPriority = priorityMap[priority.toLowerCase()] || priority;
     }
 
     // Map dueDate (from frontend) to endDate (backend field)
     const actualEndDate = dueDate !== undefined ? dueDate : endDate;
-    
+
+    // Prevent overlapping schedules within the same project for any user
+    // involved in the task (assignee + coordinators).
+    //
+    // Rule (day granularity, inclusive):
+    //   [startDate, endDate] overlaps [otherStartDate, otherEndDate]
+    // where startDate defaults to endDate if missing.
+    const toUTCStartMs = (value) => {
+      if (value === null || value === undefined || value === "") return null;
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return null;
+      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    };
+
+    const candidateEndMs = toUTCStartMs(actualEndDate);
+    const candidateStartMs = toUTCStartMs(
+      startDate !== undefined && startDate !== null && startDate !== ""
+        ? startDate
+        : actualEndDate,
+    );
+
+    const candidateUserIds = Array.from(
+      new Set([
+        ...(assigneeId ? [assigneeId] : []),
+        ...(Array.isArray(coordinatorIds) ? coordinatorIds : []),
+      ]),
+    ).filter(Boolean);
+
+    if (
+      candidateUserIds.length > 0 &&
+      candidateEndMs !== null &&
+      candidateStartMs !== null
+    ) {
+      // 1) Tasks where the user is the assignee
+      const assignedTasks = await Task.find(
+        {
+          projectId,
+          assigneeId: { $in: candidateUserIds },
+          endDate: { $ne: null },
+        },
+        { name: 1, startDate: 1, endDate: 1 },
+      ).lean();
+
+      // 2) Tasks where the user is a coordinator
+      const coordinatingTaskIds = await TaskCoordinator.find(
+        {
+          userId: { $in: candidateUserIds },
+        },
+        { taskId: 1 },
+      ).distinct("taskId");
+
+      const coordinatedTasks =
+        coordinatingTaskIds && coordinatingTaskIds.length > 0
+          ? await Task.find(
+              {
+                projectId,
+                _id: { $in: coordinatingTaskIds },
+                endDate: { $ne: null },
+              },
+              { name: 1, startDate: 1, endDate: 1 },
+            ).lean()
+          : [];
+
+      const allRelatedTasks = [...assignedTasks, ...coordinatedTasks];
+      const dedupedById = new Map(
+        allRelatedTasks.map((t) => [t._id?.toString?.() || t._id, t]),
+      );
+
+      const overlaps = Array.from(dedupedById.values()).find((t) => {
+        const existingEndMs = toUTCStartMs(t.endDate);
+        const existingStartMs = toUTCStartMs(
+          t.startDate !== null && t.startDate !== undefined
+            ? t.startDate
+            : t.endDate,
+        );
+        if (existingEndMs === null || existingStartMs === null) return false;
+        return (
+          candidateStartMs <= existingEndMs && candidateEndMs >= existingStartMs
+        );
+      });
+
+      if (overlaps) {
+        return res.status(409).json({
+          success: false,
+          error:
+            "Task schedule overlaps with another task assigned/coordinated to you for the selected dates.",
+          details: {
+            conflictingTaskName: overlaps.name,
+          },
+        });
+      }
+    }
+
     const task = await Task.create({
       name: name.trim(),
       description: description || "",
@@ -294,73 +468,118 @@ exports.createTask = async (req, res) => {
       modifiedBy: userIdObjectId,
     });
 
-    // Add coordinators
-    if (coordinatorIds.length > 0) {
-      const coordinators = coordinatorIds.map((coordId, index) => ({
-        taskId: task._id,
-        userId: coordId,
-        index,
-        createdBy: userId,
-      }));
-      await TaskCoordinator.insertMany(coordinators);
-    }
+    // -----------------------------
+    // Idempotent multi-step pipeline:
+    // 1) Insert coordinators/tags without failing on duplicates.
+    // 2) Create notifications only if they don't exist yet.
+    // -----------------------------
 
-    // Add tags
-    if (tagIds.length > 0) {
-      const tags = tagIds.map((tagId, index) => ({
-        taskId: task._id,
-        tagId,
-        index,
-        createdBy: userId,
-      }));
-      await TaskTag.insertMany(tags);
-    }
+    // Deduplicate inputs while preserving order.
+    const dedupedCoordinatorIds = Array.from(
+      new Set((coordinatorIds || []).map((x) => x.toString())),
+    ).filter(Boolean);
+    const dedupedTagIds = Array.from(
+      new Set((tagIds || []).map((x) => x.toString())),
+    ).filter(Boolean);
 
-    // Create notification if assignee is set
-    if (assigneeId && assigneeId.toString() !== userId.toString()) {
+    // Add coordinators (skip if already exists for (taskId,userId))
+    if (dedupedCoordinatorIds.length > 0) {
       try {
-        const { createNotification } = require("./notificationController");
-        const { User } = require("../models");
-        const assignee = await User.findById(assigneeId).lean();
+        const existing = await TaskCoordinator.find(
+          { taskId: task._id, userId: { $in: dedupedCoordinatorIds } },
+          { userId: 1, index: 1 },
+        ).lean();
+        const existingUserIds = new Set(
+          existing.map((e) => e.userId?.toString?.() || e.userId),
+        );
+
+        const maxIndexDoc = await TaskCoordinator.findOne({ taskId: task._id })
+          .sort({ index: -1 })
+          .lean();
+        const baseIndex = (maxIndexDoc?.index || 0) + 1;
+
+        const missingIds = dedupedCoordinatorIds.filter(
+          (id) => !existingUserIds.has(id),
+        );
+        if (missingIds.length > 0) {
+          const coordinators = missingIds.map((coordId, idx) => ({
+            taskId: task._id,
+            userId: coordId,
+            index: baseIndex + idx,
+            createdBy: userId,
+          }));
+          await TaskCoordinator.insertMany(coordinators, { ordered: false });
+        }
+      } catch (error) {
+        console.warn("Failed to insert coordinators (idempotent):", error);
+      }
+    }
+
+    // Add tags (skip if already exists for (taskId,tagId))
+    if (dedupedTagIds.length > 0) {
+      try {
+        const existing = await TaskTag.find(
+          { taskId: task._id, tagId: { $in: dedupedTagIds } },
+          { tagId: 1, index: 1 },
+        ).lean();
+        const existingTagIds = new Set(
+          existing.map((e) => e.tagId?.toString?.() || e.tagId),
+        );
+
+        const maxIndexDoc = await TaskTag.findOne({ taskId: task._id })
+          .sort({ index: -1 })
+          .lean();
+        const baseIndex = (maxIndexDoc?.index || 0) + 1;
+
+        const missingIds = dedupedTagIds.filter(
+          (id) => !existingTagIds.has(id),
+        );
+        if (missingIds.length > 0) {
+          const tags = missingIds.map((tagId, idx) => ({
+            taskId: task._id,
+            tagId,
+            index: baseIndex + idx,
+            createdBy: userId,
+          }));
+          await TaskTag.insertMany(tags, { ordered: false });
+        }
+      } catch (error) {
+        console.warn("Failed to insert tags (idempotent):", error);
+      }
+    }
+
+    // Create notifications if not already created for the same (recipient,actor,type,entity)
+    try {
+      const { createNotification } = require("./notificationController");
+      const { User, Notification } = require("../models");
+
+      const alreadyHave = async (params) => {
+        const existing = await Notification.findOne(params).lean();
+        return !!existing;
+      };
+
+      // Assignee notification
+      if (assigneeId && assigneeId.toString() !== userId.toString()) {
         const creator = await User.findById(userId).lean();
-        
-        if (assignee && creator) {
-          const assigneeName = creator.firstName && creator.lastName 
-            ? `${creator.firstName} ${creator.lastName}` 
-            : creator.userName;
-          
-          await createNotification({
-            message: `${assigneeName} assigned you a task: "${name.trim()}"`,
+        const creatorName =
+          creator && creator.firstName && creator.lastName
+            ? `${creator.firstName} ${creator.lastName}`
+            : creator?.userName;
+
+        if (creatorName) {
+          const exists = await alreadyHave({
             type: "ASSIGN_TASK",
             recipientId: assigneeId,
             actorId: userIdObjectId,
             entityType: "TASK",
             entityId: task._id,
-            createdBy: userIdObjectId,
           });
-        }
-      } catch (error) {
-        console.warn("Failed to create assignment notification:", error);
-        // Don't fail the request if notification creation fails
-      }
-    }
 
-    // Create notification for coordinators
-    if (coordinatorIds.length > 0) {
-      try {
-        const { createNotification } = require("./notificationController");
-        const { User } = require("../models");
-        const creator = await User.findById(userId).lean();
-        const creatorName = creator && (creator.firstName && creator.lastName 
-          ? `${creator.firstName} ${creator.lastName}` 
-          : creator.userName) || "Someone";
-        
-        for (const coordId of coordinatorIds) {
-          if (coordId.toString() !== userId.toString()) {
+          if (!exists) {
             await createNotification({
-              message: `${creatorName} added you as a coordinator for task: "${name.trim()}"`,
+              message: `${creatorName} assigned you a task: "${name.trim()}"`,
               type: "ASSIGN_TASK",
-              recipientId: coordId,
+              recipientId: assigneeId,
               actorId: userIdObjectId,
               entityType: "TASK",
               entityId: task._id,
@@ -368,9 +587,72 @@ exports.createTask = async (req, res) => {
             });
           }
         }
+      }
+
+      // Coordinator notifications
+      if (dedupedCoordinatorIds.length > 0) {
+        const creator = await User.findById(userId).lean();
+        const creatorName =
+          creator && creator.firstName && creator.lastName
+            ? `${creator.firstName} ${creator.lastName}`
+            : creator?.userName || "Someone";
+
+        for (const coordId of dedupedCoordinatorIds) {
+          if (coordId.toString() === userId.toString()) continue;
+
+          const exists = await alreadyHave({
+            type: "ASSIGN_TASK",
+            recipientId: coordId,
+            actorId: userIdObjectId,
+            entityType: "TASK",
+            entityId: task._id,
+          });
+
+          if (exists) continue;
+
+          await createNotification({
+            message: `${creatorName} added you as a coordinator for task: "${name.trim()}"`,
+            type: "ASSIGN_TASK",
+            recipientId: coordId,
+            actorId: userIdObjectId,
+            entityType: "TASK",
+            entityId: task._id,
+            createdBy: userIdObjectId,
+          });
+        }
+      }
+    } catch (error) {
+      console.warn("Failed to create notifications (idempotent):", error);
+    }
+
+    // Check for soft warnings (workload management)
+    const warnings = [];
+    if (assigneeId && startDate && actualEndDate) {
+      try {
+        // Count overlapping tasks for this assignee in the date range
+        const overlappingTasks = await Task.countDocuments({
+          assigneeId: assigneeId,
+          _id: { $ne: task._id }, // Don't count the current task
+          $or: [
+            {
+              startDate: { $lte: actualEndDate },
+              endDate: { $gte: startDate },
+            },
+          ],
+        });
+
+        // If 3 or more overlapping tasks, warn user about high workload
+        if (overlappingTasks >= 3) {
+          warnings.push({
+            type: "HIGH_WORKLOAD",
+            message: `This assignee already has ${overlappingTasks} other tasks during this period. Consider redistributing workload.`,
+            severity: "warning",
+            count: overlappingTasks,
+          });
+        }
       } catch (error) {
-        console.warn("Failed to create coordinator notification:", error);
-        // Don't fail the request if notification creation fails
+        console.warn("Failed to check task overlap for warnings:", error);
+        // Don't fail the creation if warning check fails
       }
     }
 
@@ -386,6 +668,7 @@ exports.createTask = async (req, res) => {
     res.status(201).json({
       success: true,
       data: transformedTask,
+      warnings: warnings.length > 0 ? warnings : null,
     });
   } catch (error) {
     console.error("Create task error:", error);
@@ -405,6 +688,38 @@ exports.updateTask = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
+    const mongoose = require("mongoose");
+    const userIdObjectId =
+      typeof userId === "string" ? new mongoose.Types.ObjectId(userId) : userId;
+
+    const oldTask = await Task.findById(id).lean();
+    if (!oldTask) {
+      return res.status(404).json({
+        success: false,
+        error: "Task not found",
+      });
+    }
+
+    const { Project, ProjectMember } = require("../models");
+    const project = await Project.findById(oldTask.projectId).lean();
+    const membership = await ProjectMember.findOne({
+      projectId: oldTask.projectId,
+      userId,
+    }).lean();
+    const isProjectManager = membership?.role === "project-manager";
+    const isTaskCreator = oldTask.createdBy?.toString() === userId.toString();
+    const isAssignee = oldTask.assigneeId?.toString() === userId.toString();
+    if (
+      !isProjectManager &&
+      !isTaskCreator &&
+      !isAssignee &&
+      project?.createdBy?.toString() !== userId.toString()
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: "You don't have permission to update this task",
+      });
+    }
 
     const {
       name,
@@ -421,20 +736,25 @@ exports.updateTask = async (req, res) => {
 
     // If statusId is a string (status name), find the actual Status document
     let actualStatusId = statusId;
-    if (statusId && typeof statusId === 'string' && !/^[0-9a-fA-F]{24}$/.test(statusId)) {
+    if (
+      statusId &&
+      typeof statusId === "string" &&
+      !/^[0-9a-fA-F]{24}$/.test(statusId)
+    ) {
       // It's a status name like "todo", "in-progress", etc.
       // Map to actual status name in database
       const { Status } = require("../models");
       const statusNameMap = {
-        'todo': 'To Do',
-        'in-progress': 'In Progress',
-        'in-review': 'In Review',
-        'done': 'Done',
+        todo: "To Do",
+        "in-progress": "In Progress",
+        "in-review": "In Review",
+        done: "Done",
       };
-      
-      const actualStatusName = statusNameMap[statusId.toLowerCase()] || statusId;
+
+      const actualStatusName =
+        statusNameMap[statusId.toLowerCase()] || statusId;
       const statusDoc = await Status.findOne({ name: actualStatusName });
-      
+
       if (statusDoc) {
         actualStatusId = statusDoc._id;
       } else {
@@ -446,10 +766,10 @@ exports.updateTask = async (req, res) => {
     let actualPriority = priority;
     if (priority) {
       const priorityMap = {
-        'low': 'Low',
-        'medium': 'Medium',
-        'high': 'High',
-        'urgent': 'Highest'
+        low: "Low",
+        medium: "Medium",
+        high: "High",
+        urgent: "Highest",
       };
       actualPriority = priorityMap[priority.toLowerCase()] || priority;
     }
@@ -475,14 +795,14 @@ exports.updateTask = async (req, res) => {
       updateData.endDate = endDate || null; // Also support endDate for backward compatibility
     }
 
-    // Get old task data to compare changes
-    const oldTask = await Task.findById(id).lean();
-    
-    const task = await Task.findByIdAndUpdate(
-      id,
-      updateData,
-      { new: true, runValidators: true }
-    );
+    // NOTE: Schedule overlap check disabled for better UX
+    // Users can now have overlapping tasks - useful for complex projects
+    // where one person manages multiple concurrent streams
+
+    const task = await Task.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!task) {
       return res.status(404).json({
@@ -491,25 +811,65 @@ exports.updateTask = async (req, res) => {
       });
     }
 
+    // Check for soft warnings (workload management)
+    const warnings = [];
+    const taskAssigneeId = task.assigneeId || oldTask.assigneeId;
+    const taskStartDate = task.startDate || oldTask.startDate;
+    const taskEndDate = task.endDate || oldTask.endDate;
+
+    if (taskAssigneeId && taskStartDate && taskEndDate) {
+      try {
+        // Count overlapping tasks for this assignee in the date range
+        const overlappingTasks = await Task.countDocuments({
+          assigneeId: taskAssigneeId,
+          _id: { $ne: id }, // Don't count the current task
+          $or: [
+            {
+              startDate: { $lte: taskEndDate },
+              endDate: { $gte: taskStartDate },
+            },
+          ],
+        });
+
+        // If 3 or more overlapping tasks, warn user about high workload
+        if (overlappingTasks >= 3) {
+          warnings.push({
+            type: "HIGH_WORKLOAD",
+            message: `This assignee already has ${overlappingTasks} other tasks during this period. Consider redistributing workload.`,
+            severity: "warning",
+            count: overlappingTasks,
+          });
+        }
+      } catch (error) {
+        console.warn("Failed to check task overlap for warnings:", error);
+        // Don't fail the update if warning check fails
+      }
+    }
+
     // Create notifications for status changes, assignee changes
     if (oldTask) {
       // Create notification for assignee changes
       if (assigneeId !== undefined) {
         const oldAssigneeId = oldTask.assigneeId?.toString();
         const newAssigneeId = assigneeId?.toString();
-        
-        if (newAssigneeId && newAssigneeId !== oldAssigneeId && newAssigneeId !== userId.toString()) {
+
+        if (
+          newAssigneeId &&
+          newAssigneeId !== oldAssigneeId &&
+          newAssigneeId !== userId.toString()
+        ) {
           try {
             const { createNotification } = require("./notificationController");
             const { User } = require("../models");
             const assignee = await User.findById(newAssigneeId).lean();
             const updater = await User.findById(userId).lean();
-            
+
             if (assignee && updater) {
-              const updaterName = updater.firstName && updater.lastName 
-                ? `${updater.firstName} ${updater.lastName}` 
-                : updater.userName;
-              
+              const updaterName =
+                updater.firstName && updater.lastName
+                  ? `${updater.firstName} ${updater.lastName}`
+                  : updater.userName;
+
               await createNotification({
                 message: `${updaterName} assigned you a task: "${oldTask.name}"`,
                 type: "ASSIGN_TASK",
@@ -530,7 +890,7 @@ exports.updateTask = async (req, res) => {
       if (actualStatusId !== undefined) {
         const oldStatusId = oldTask.statusId?.toString();
         const newStatusId = actualStatusId?.toString();
-        
+
         if (newStatusId && newStatusId !== oldStatusId && task.assigneeId) {
           try {
             const { createNotification } = require("./notificationController");
@@ -538,12 +898,18 @@ exports.updateTask = async (req, res) => {
             const assignee = await User.findById(task.assigneeId).lean();
             const updater = await User.findById(userId).lean();
             const newStatus = await Status.findById(newStatusId).lean();
-            
-            if (assignee && updater && newStatus && assignee._id.toString() !== userId.toString()) {
-              const updaterName = updater.firstName && updater.lastName 
-                ? `${updater.firstName} ${updater.lastName}` 
-                : updater.userName;
-              
+
+            if (
+              assignee &&
+              updater &&
+              newStatus &&
+              assignee._id.toString() !== userId.toString()
+            ) {
+              const updaterName =
+                updater.firstName && updater.lastName
+                  ? `${updater.firstName} ${updater.lastName}`
+                  : updater.userName;
+
               await createNotification({
                 message: `${updaterName} changed status of task "${oldTask.name}" to "${newStatus.name}"`,
                 type: "STATUS_CHANGE",
@@ -573,6 +939,7 @@ exports.updateTask = async (req, res) => {
     res.json({
       success: true,
       data: transformedTask,
+      warnings: warnings.length > 0 ? warnings : null,
     });
   } catch (error) {
     console.error("Update task error:", error);
@@ -592,16 +959,50 @@ exports.updateTask = async (req, res) => {
 exports.deleteTask = async (req, res) => {
   try {
     const { id } = req.params;
+    const userId = req.user.id;
 
-    // TODO: Check permissions
-    // TODO: Handle subtasks (delete or reassign?)
-
-    const task = await Task.findByIdAndDelete(id);
-
+    const task = await Task.findById(id).lean();
     if (!task) {
       return res.status(404).json({
         success: false,
         error: "Task not found",
+      });
+    }
+    const { Project, ProjectMember } = require("../models");
+    const project = await Project.findById(task.projectId).lean();
+    const membership = await ProjectMember.findOne({
+      projectId: task.projectId,
+      userId,
+    }).lean();
+    const isProjectManager = membership?.role === "project-manager";
+    const isTaskCreator = task.createdBy?.toString() === userId.toString();
+    if (
+      !isProjectManager &&
+      !isTaskCreator &&
+      project?.createdBy?.toString() !== userId.toString()
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: "You don't have permission to delete this task",
+      });
+    }
+
+    await Task.findByIdAndDelete(id);
+
+    // Remove subtasks recursively (1-level children) to avoid orphan records.
+    const subTasks = await Task.find({ parentId: id }).select("_id").lean();
+    const subTaskIds = subTasks.map((st) => st._id);
+    if (subTaskIds.length > 0) {
+      await Task.deleteMany({ _id: { $in: subTaskIds } });
+      await TaskTag.deleteMany({ taskId: { $in: subTaskIds } });
+      await TaskCoordinator.deleteMany({ taskId: { $in: subTaskIds } });
+      await Comment.deleteMany({
+        entityType: "TASK",
+        entityId: { $in: subTaskIds },
+      });
+      await Attachment.deleteMany({
+        entityType: "TASK",
+        entityId: { $in: subTaskIds },
       });
     }
 
@@ -658,27 +1059,36 @@ exports.addComment = async (req, res) => {
     try {
       const mentionRegex = /@(\w+)/g;
       const mentions = content.match(mentionRegex);
-      
+
       if (mentions && mentions.length > 0) {
         const { createNotification } = require("./notificationController");
         const { User, Task } = require("../models");
         const task = await Task.findById(id).lean();
         const commenter = await User.findById(userId).lean();
-        
+
         if (task && commenter) {
-          const commenterName = commenter.firstName && commenter.lastName 
-            ? `${commenter.firstName} ${commenter.lastName}` 
-            : commenter.userName;
-          
+          const commenterName =
+            commenter.firstName && commenter.lastName
+              ? `${commenter.firstName} ${commenter.lastName}`
+              : commenter.userName;
+
           const mongoose = require("mongoose");
-          const userIdObjectId = typeof userId === 'string' ? new mongoose.Types.ObjectId(userId) : userId;
-          
+          const userIdObjectId =
+            typeof userId === "string"
+              ? new mongoose.Types.ObjectId(userId)
+              : userId;
+
           // Find mentioned users by username
           for (const mention of mentions) {
             const username = mention.substring(1); // Remove @
-            const mentionedUser = await User.findOne({ userName: username }).lean();
-            
-            if (mentionedUser && mentionedUser._id.toString() !== userId.toString()) {
+            const mentionedUser = await User.findOne({
+              userName: username,
+            }).lean();
+
+            if (
+              mentionedUser &&
+              mentionedUser._id.toString() !== userId.toString()
+            ) {
               await createNotification({
                 message: `${commenterName} mentioned you in a comment on task: "${task.name}"`,
                 type: "MENTION_COMMENT",
@@ -692,24 +1102,32 @@ exports.addComment = async (req, res) => {
           }
         }
       }
-      
+
       // Also notify task assignee if commenter is not the assignee
       const task = await Task.findById(id).lean();
-      if (task && task.assigneeId && task.assigneeId.toString() !== userId.toString()) {
+      if (
+        task &&
+        task.assigneeId &&
+        task.assigneeId.toString() !== userId.toString()
+      ) {
         try {
           const { createNotification } = require("./notificationController");
           const { User } = require("../models");
           const commenter = await User.findById(userId).lean();
           const assignee = await User.findById(task.assigneeId).lean();
-          
+
           if (commenter && assignee) {
-            const commenterName = commenter.firstName && commenter.lastName 
-              ? `${commenter.firstName} ${commenter.lastName}` 
-              : commenter.userName;
-            
+            const commenterName =
+              commenter.firstName && commenter.lastName
+                ? `${commenter.firstName} ${commenter.lastName}`
+                : commenter.userName;
+
             const mongoose = require("mongoose");
-            const userIdObjectId = typeof userId === 'string' ? new mongoose.Types.ObjectId(userId) : userId;
-            
+            const userIdObjectId =
+              typeof userId === "string"
+                ? new mongoose.Types.ObjectId(userId)
+                : userId;
+
             await createNotification({
               message: `${commenterName} commented on your task: "${task.name}"`,
               type: "GENERAL",
@@ -773,6 +1191,54 @@ exports.getMyTasks = async (req, res) => {
       .populate("assigneeId", "userName email firstName lastName avatarUrl")
       .lean();
 
+    // Attach coordinators + tags so frontend can filter consistently.
+    const allTasks = [...assignedTasks, ...coordinatingTasks];
+    const taskIds = Array.from(
+      new Set(
+        allTasks.map((t) => t._id?.toString?.() || t._id).filter(Boolean),
+      ),
+    );
+
+    if (taskIds.length > 0) {
+      const [coordinatorRows, taskTagRows] = await Promise.all([
+        TaskCoordinator.find({ taskId: { $in: taskIds } })
+          .populate("userId", "userName email firstName lastName avatarUrl")
+          .lean(),
+        TaskTag.find({ taskId: { $in: taskIds } })
+          .populate("tagId", "name color backgroundColor")
+          .sort({ index: 1 })
+          .lean(),
+      ]);
+
+      const coordinatorsByTaskId = new Map();
+      for (const row of coordinatorRows) {
+        const key = row.taskId?.toString?.() || row.taskId;
+        if (!key) continue;
+        if (!coordinatorsByTaskId.has(key)) coordinatorsByTaskId.set(key, []);
+        coordinatorsByTaskId.get(key).push(row.userId);
+      }
+
+      const tagsByTaskId = new Map();
+      for (const row of taskTagRows) {
+        const key = row.taskId?.toString?.() || row.taskId;
+        if (!key) continue;
+        if (!tagsByTaskId.has(key)) tagsByTaskId.set(key, []);
+        tagsByTaskId.get(key).push(row.tagId);
+      }
+
+      for (const t of assignedTasks) {
+        const key = t._id?.toString?.() || t._id;
+        t.coordinators = coordinatorsByTaskId.get(key) || [];
+        t.tags = tagsByTaskId.get(key) || [];
+      }
+
+      for (const t of coordinatingTasks) {
+        const key = t._id?.toString?.() || t._id;
+        t.coordinators = coordinatorsByTaskId.get(key) || [];
+        t.tags = tagsByTaskId.get(key) || [];
+      }
+    }
+
     // Transform tasks to frontend format
     const transformedAssigned = assignedTasks.map(transformTask);
     const transformedCoordinating = coordinatingTasks.map(transformTask);
@@ -808,6 +1274,44 @@ exports.getCreatedByMe = async (req, res) => {
       .populate("projectId", "name")
       .sort({ createdTime: -1 })
       .lean();
+
+    // Attach coordinators + tags so frontend can filter consistently.
+    const taskIds = tasks
+      .map((t) => t._id?.toString?.() || t._id)
+      .filter(Boolean);
+    if (taskIds.length > 0) {
+      const [coordinatorRows, taskTagRows] = await Promise.all([
+        TaskCoordinator.find({ taskId: { $in: taskIds } })
+          .populate("userId", "userName email firstName lastName avatarUrl")
+          .lean(),
+        TaskTag.find({ taskId: { $in: taskIds } })
+          .populate("tagId", "name color backgroundColor")
+          .sort({ index: 1 })
+          .lean(),
+      ]);
+
+      const coordinatorsByTaskId = new Map();
+      for (const row of coordinatorRows) {
+        const key = row.taskId?.toString?.() || row.taskId;
+        if (!key) continue;
+        if (!coordinatorsByTaskId.has(key)) coordinatorsByTaskId.set(key, []);
+        coordinatorsByTaskId.get(key).push(row.userId);
+      }
+
+      const tagsByTaskId = new Map();
+      for (const row of taskTagRows) {
+        const key = row.taskId?.toString?.() || row.taskId;
+        if (!key) continue;
+        if (!tagsByTaskId.has(key)) tagsByTaskId.set(key, []);
+        tagsByTaskId.get(key).push(row.tagId);
+      }
+
+      for (const t of tasks) {
+        const key = t._id?.toString?.() || t._id;
+        t.coordinators = coordinatorsByTaskId.get(key) || [];
+        t.tags = tagsByTaskId.get(key) || [];
+      }
+    }
 
     // Transform tasks to frontend format
     const transformedTasks = tasks.map(transformTask);
@@ -909,9 +1413,9 @@ exports.addTag = async (req, res) => {
     });
 
     if (existingTaskTag) {
-      return res.status(400).json({
-        success: false,
-        error: "Tag is already added to this task",
+      return res.status(200).json({
+        success: true,
+        data: existingTaskTag,
       });
     }
 

@@ -1,9 +1,8 @@
 "use client";
 
 import React from "react";
-import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { TaskCard } from "../components/Dashboard/TaskCard";
+import { useMemo, useState } from "react";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { TaskListView } from "../components/Dashboard/TaskListView";
 import { KanbanBoard } from "../components/Dashboard/KanbanBoard";
 import { CalendarView } from "../components/Dashboard/CalendarView";
@@ -27,6 +26,8 @@ import {
   Eye,
   Download,
   X,
+  Search,
+  Filter,
 } from "lucide-react";
 import type { Project, Task, ProjectMember, User } from "../types";
 import { Protected } from "../components/Auth/Protected";
@@ -43,6 +44,13 @@ import {
   TabsTrigger,
   TabsContent,
 } from "../components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
 import { Textarea } from "../components/ui/textarea";
 import { useTasks } from "../hooks/useTasks";
 import {
@@ -52,6 +60,8 @@ import {
 } from "../hooks/useWorkspaces";
 import { projectAPI } from "../api/workspaces";
 import { taskAPI } from "../api/tasks";
+import { Input } from "../components/ui/input";
+import { cn } from "../lib/utils";
 
 type ViewType = "list" | "board" | "calendar";
 type TabType =
@@ -85,13 +95,6 @@ interface Attachment {
 export const ProjectDetailPage: React.FC = () => {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const {
-    canEditProject,
-    canDeleteProject,
-    canCreateTask,
-    canInviteMembers,
-    canRemoveMembers,
-  } = usePermissions();
   const { user } = useAuth();
 
   // Use real API hooks
@@ -102,6 +105,16 @@ export const ProjectDetailPage: React.FC = () => {
   } = useProject(projectId);
   const { workspace } = useWorkspace(project?.workspaceId || "");
   const { project: parentProject } = useProject(project?.parentId || undefined);
+
+  // Get permissions based on project's userRole (context-aware)
+  // Must be after project is fetched
+  const {
+    canEditProject,
+    canDeleteProject,
+    canCreateTask,
+    canInviteProjectMembers,
+    canRemoveProjectMembers,
+  } = usePermissions(project?.userRole);
 
   // Store current user ID to prevent changes during render
   const currentUserId = user?.id;
@@ -114,19 +127,12 @@ export const ProjectDetailPage: React.FC = () => {
       (typeof project.createdBy === "object" &&
         project.createdBy?.id === currentUserId) ||
       (typeof project.createdBy === "object" &&
-        project.createdBy?._id === currentUserId));
+        "_id" in project.createdBy &&
+        project.createdBy._id === currentUserId));
   const currentUserMember = project?.members?.find(
-    (m) => m.userId === currentUserId || m.user?.id === currentUserId
+    (m) => m.userId === currentUserId || m.user?.id === currentUserId,
   );
   const isProjectManager = currentUserMember?.projectRole === "project-manager";
-
-  console.log('🔍 Project permissions:', {
-    projectCreatedBy: project?.createdBy,
-    userId: currentUserId,
-    isProjectCreator,
-    currentUserRole: currentUserMember?.projectRole,
-    isProjectManager,
-  });
 
   // Permissions based on OWNER vs MEMBER
   // OWNER: can view, invite, remove others
@@ -142,17 +148,13 @@ export const ProjectDetailPage: React.FC = () => {
 
   // Legacy permissions (kept for backward compatibility)
   const canManageMembers =
-    canInviteMembers() || isProjectCreator || isProjectManager;
+    canInviteProjectMembers() || isProjectCreator || isProjectManager;
   // Allow any project member to upload and delete files
   const canUploadFile =
     !!currentUserMember || isProjectCreator || canEditProject();
   const canDeleteFile = canUploadFile; // Same permission as upload
-  // Allow project creator, manager, or any member to create sub-projects
-  const canCreateSubProject =
-    isProjectCreator ||
-    isProjectManager ||
-    !!currentUserMember ||
-    canEditProject();
+  // Only project creator or manager can create sub-projects (backend requires project-manager role)
+  const canCreateSubProject = isProjectCreator || isProjectManager;
   const {
     tasks,
     loading: tasksLoading,
@@ -166,6 +168,23 @@ export const ProjectDetailPage: React.FC = () => {
   } = useSubProjects(projectId);
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
   const [viewType, setViewType] = useState<ViewType>("board");
+  const [taskStatusFilter, setTaskStatusFilter] = useState<
+    Task["status"] | "all"
+  >("all");
+  const [taskPriorityFilter, setTaskPriorityFilter] = useState<
+    Task["priority"] | "all"
+  >("all");
+  const [taskAssigneeFilter, setTaskAssigneeFilter] = useState<string>("all"); // "unassigned" | "all" | userId
+  const [taskTagFilter, setTaskTagFilter] = useState<string>("all");
+  const [taskDueFilter, setTaskDueFilter] = useState<
+    "any" | "overdue" | "dueSoon"
+  >("any");
+  const [taskSortMode, setTaskSortMode] = useState<
+    "created_desc" | "due_asc" | "priority_desc"
+  >("due_asc");
+  const [taskSearchQuery, setTaskSearchQuery] = useState("");
+  const [projectTaskFiltersOpen, setProjectTaskFiltersOpen] = useState(false);
+  const projectTaskFilterPopoverRef = React.useRef<HTMLDivElement>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [previewFile, setPreviewFile] = useState<Attachment | null>(null);
@@ -186,6 +205,186 @@ export const ProjectDetailPage: React.FC = () => {
   >(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const { toasts, success, error, closeToast } = useToast();
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const taskIdFromQuery = searchParams.get("taskId");
+
+  React.useEffect(() => {
+    if (!taskIdFromQuery) return;
+    if (!Array.isArray(tasks) || tasks.length === 0) return;
+
+    const targetTask = tasks.find((t) => t.id === taskIdFromQuery);
+    if (!targetTask) return;
+
+    setEditingTask(targetTask);
+    setCreateTaskStatus(null);
+    setIsCreateTaskModalOpen(true);
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("taskId");
+    setSearchParams(nextParams, { replace: true });
+  }, [taskIdFromQuery, tasks, searchParams, setSearchParams]);
+
+  React.useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (
+        projectTaskFilterPopoverRef.current &&
+        !projectTaskFilterPopoverRef.current.contains(e.target as Node)
+      ) {
+        setProjectTaskFiltersOpen(false);
+      }
+    };
+    if (projectTaskFiltersOpen) {
+      document.addEventListener("mousedown", onDoc);
+    }
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [projectTaskFiltersOpen]);
+
+  const taskAssigneeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of tasks) {
+      const assignee = t.assignee;
+      const id = assignee?.id;
+      if (!assignee || !id) continue;
+      if (map.has(id)) continue;
+      const label =
+        assignee.firstName && assignee.lastName
+          ? `${assignee.firstName} ${assignee.lastName}`
+          : assignee.userName || id;
+      map.set(id, label);
+    }
+    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
+  }, [tasks]);
+
+  const taskTagOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of tasks) {
+      if (!Array.isArray(t.tags)) continue;
+      for (const tag of t.tags) {
+        if (typeof tag === "string" && tag.trim()) set.add(tag.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [tasks]);
+
+  const visibleTasks = useMemo(() => {
+    const nowMs = Date.now();
+    const dueSoonMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+
+    const priorityRank: Record<Task["priority"], number> = {
+      urgent: 4,
+      high: 3,
+      medium: 2,
+      low: 1,
+    };
+
+    const filtered = tasks.filter((task) => {
+      const q = taskSearchQuery.trim().toLowerCase();
+      if (q) {
+        const titleMatch = task.title.toLowerCase().includes(q);
+        const descMatch =
+          typeof task.description === "string" &&
+          task.description.toLowerCase().includes(q);
+        if (!titleMatch && !descMatch) return false;
+      }
+      if (taskStatusFilter !== "all" && task.status !== taskStatusFilter)
+        return false;
+      if (taskPriorityFilter !== "all" && task.priority !== taskPriorityFilter)
+        return false;
+
+      if (taskAssigneeFilter !== "all") {
+        if (taskAssigneeFilter === "unassigned") {
+          if (task.assignee?.id) return false;
+        } else if (task.assignee?.id !== taskAssigneeFilter) {
+          return false;
+        }
+      }
+
+      if (taskTagFilter !== "all") {
+        if (!Array.isArray(task.tags) || !task.tags.includes(taskTagFilter))
+          return false;
+      }
+
+      if (taskDueFilter === "overdue") {
+        if (!task.dueDate) return false;
+        const dueMs = new Date(task.dueDate).getTime();
+        if (Number.isNaN(dueMs)) return false;
+        if (dueMs >= nowMs) return false;
+        if (task.status === "done") return false;
+      }
+
+      if (taskDueFilter === "dueSoon") {
+        if (!task.dueDate) return false;
+        const dueMs = new Date(task.dueDate).getTime();
+        if (Number.isNaN(dueMs)) return false;
+        if (dueMs < nowMs || dueMs > dueSoonMs) return false;
+        if (task.status === "done") return false;
+      }
+
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      const aDue = a.dueDate
+        ? new Date(a.dueDate).getTime()
+        : Number.POSITIVE_INFINITY;
+      const bDue = b.dueDate
+        ? new Date(b.dueDate).getTime()
+        : Number.POSITIVE_INFINITY;
+
+      if (taskSortMode === "created_desc") {
+        if (aCreated !== bCreated) return bCreated - aCreated;
+        return aDue - bDue;
+      }
+
+      if (taskSortMode === "priority_desc") {
+        const aP = priorityRank[a.priority] ?? 0;
+        const bP = priorityRank[b.priority] ?? 0;
+        if (aP !== bP) return bP - aP;
+        if (aDue !== bDue) return aDue - bDue;
+        return bCreated - aCreated;
+      }
+
+      // due_asc (default)
+      if (aDue !== bDue) return aDue - bDue;
+      const aP = priorityRank[a.priority] ?? 0;
+      const bP = priorityRank[b.priority] ?? 0;
+      if (aP !== bP) return bP - aP;
+      return bCreated - aCreated;
+    });
+
+    return sorted;
+  }, [
+    tasks,
+    taskStatusFilter,
+    taskPriorityFilter,
+    taskAssigneeFilter,
+    taskTagFilter,
+    taskDueFilter,
+    taskSortMode,
+    taskSearchQuery,
+  ]);
+
+  const hasAppliedTaskFilters =
+    taskSearchQuery.trim() !== "" ||
+    taskStatusFilter !== "all" ||
+    taskPriorityFilter !== "all" ||
+    taskAssigneeFilter !== "all" ||
+    taskTagFilter !== "all" ||
+    taskDueFilter !== "any" ||
+    taskSortMode !== "due_asc";
+
+  const clearTaskFilters = () => {
+    setTaskSearchQuery("");
+    setTaskStatusFilter("all");
+    setTaskPriorityFilter("all");
+    setTaskAssigneeFilter("all");
+    setTaskTagFilter("all");
+    setTaskDueFilter("any");
+    setTaskSortMode("due_asc");
+  };
 
   // Load comments and attachments from project data
   React.useEffect(() => {
@@ -236,9 +435,25 @@ export const ProjectDetailPage: React.FC = () => {
 
   const handleStatusChange = async (
     taskId: string,
-    newStatus: Task["status"]
+    newStatus: Task["status"],
   ) => {
     try {
+      const targetTask = tasks.find((t) => t.id === taskId);
+      const userCanUpdateTask = (() => {
+        if (!currentUserId) return false;
+        if (isProjectManager) return true;
+        if (isProjectCreator) return true;
+        return targetTask?.assignee?.id === currentUserId;
+      })();
+
+      if (!userCanUpdateTask) {
+        error(
+          "No permission",
+          "You can only update tasks you are allowed to edit",
+        );
+        return;
+      }
+
       await taskAPI.update(taskId, { statusId: newStatus } as any);
       await refetchTasks();
     } catch (err) {
@@ -249,12 +464,84 @@ export const ProjectDetailPage: React.FC = () => {
 
   const handleTaskUpdate = async (taskId: string, updates: Partial<Task>) => {
     try {
-      await taskAPI.update(taskId, updates as any);
+      const targetTask = tasks.find((t) => t.id === taskId) || editingTask;
+      const userCanUpdateTask = (() => {
+        if (!currentUserId) return false;
+        if (isProjectManager) return true;
+        if (isProjectCreator) return true;
+        return targetTask?.assignee?.id === currentUserId;
+      })();
+
+      if (!userCanUpdateTask) {
+        error(
+          "No permission",
+          "You can only update tasks you are allowed to edit",
+        );
+        return;
+      }
+
+      // Map FE fields -> backend fields expected by PUT /api/tasks/:id
+      const payload: Partial<{
+        name: string;
+        description: string;
+        statusId: string;
+        assigneeId: string;
+        priority: string;
+        importanceId: string;
+        progress: number;
+        startDate: string;
+        endDate: string | null;
+        dueDate: string | null;
+      }> = {};
+
+      if (updates.title !== undefined) payload.name = updates.title;
+      if (updates.description !== undefined)
+        payload.description = updates.description;
+      if (updates.status !== undefined) payload.statusId = updates.status;
+
+      // Priority: FE uses lower-case; backend expects "Low/Medium/High/Highest"
+      if (updates.priority !== undefined) {
+        const priorityMap: Record<string, string> = {
+          low: "Low",
+          medium: "Medium",
+          high: "High",
+          urgent: "Highest",
+        };
+        payload.priority =
+          priorityMap[updates.priority] || updates.priority.toString();
+      }
+
+      if (updates.dueDate !== undefined) {
+        payload.dueDate = updates.dueDate ?? null;
+      }
+      if (updates.startDate !== undefined) {
+        payload.startDate = updates.startDate ?? undefined;
+      }
+
+      if (updates.assignee !== undefined && updates.assignee) {
+        payload.assigneeId = updates.assignee.id;
+      }
+
+      const result = await taskAPI.update(taskId, payload as any);
+
+      // Display any workload warnings
+      if (result.warnings && result.warnings.length > 0) {
+        result.warnings.forEach((warning) => {
+          if (warning.type === "HIGH_WORKLOAD") {
+            success("⚠️ Workload Alert", warning.message, 4000);
+          }
+        });
+      }
+
       await refetchTasks();
       success("Task updated", "Task has been updated successfully");
     } catch (err) {
       console.error("Failed to update task:", err);
-      error("Failed to update task", "Please try again");
+      const errorMessage =
+        (err as any)?.response?.data?.error ||
+        (err as any)?.message ||
+        "Please try again";
+      error("Failed to update task", errorMessage);
     }
   };
 
@@ -263,8 +550,12 @@ export const ProjectDetailPage: React.FC = () => {
     setIsCreateTaskModalOpen(true);
   };
 
+  const handleOpenTaskDetail = (task: Task) => {
+    handleEditTask(task);
+  };
+
   const handleCreateOrUpdateTask = async (
-    newTask: Omit<Task, "id" | "createdAt" | "comments">
+    newTask: Omit<Task, "id" | "createdAt" | "comments">,
   ) => {
     if (editingTask) {
       // Update existing task
@@ -279,7 +570,7 @@ export const ProjectDetailPage: React.FC = () => {
   };
 
   const handleCreateTask = async (
-    newTask: Omit<Task, "id" | "createdAt" | "comments">
+    newTask: Omit<Task, "id" | "createdAt" | "comments">,
   ) => {
     if (!project) return;
     try {
@@ -295,16 +586,37 @@ export const ProjectDetailPage: React.FC = () => {
       // Auto-assign to current user if no assignee is specified
       const assigneeId = newTask.assignee?.id || user?.id;
 
-      await taskAPI.create({
+      const createdTask = await taskAPI.create({
         name: newTask.title,
         description: newTask.description || "",
         projectId: project.id,
         statusId: newTask.status, // This might need to be mapped to actual Status ObjectId
         priority: backendPriority,
+        startDate: newTask.startDate ?? undefined,
         dueDate: newTask.dueDate,
         assigneeId: newTask.assignee?.id || assigneeId, // Use selected assignee or auto-assign to creator
         coordinatorIds: newTask.coordinators?.map((c) => c.id) || [],
       });
+
+      // Display any workload warnings
+      if (createdTask.warnings && createdTask.warnings.length > 0) {
+        createdTask.warnings.forEach((warning) => {
+          if (warning.type === "HIGH_WORKLOAD") {
+            success("⚠️ Workload Alert", warning.message, 4000);
+          }
+        });
+      }
+
+      if (newTask.tags && newTask.tags.length > 0) {
+        const uniqueTags = Array.from(
+          new Set(newTask.tags.map((tag) => tag.trim()).filter(Boolean)),
+        );
+        await Promise.all(
+          uniqueTags.map((tagName) =>
+            taskAPI.addTag(createdTask.task.id, { name: tagName }),
+          ),
+        );
+      }
       await refetchTasks();
       success("Task created", `${newTask.title} has been created successfully`);
       setIsCreateTaskModalOpen(false);
@@ -323,9 +635,16 @@ export const ProjectDetailPage: React.FC = () => {
       try {
         await projectAPI.delete(project.id);
         navigate(`/workspaces/${project.workspaceId}`);
-      } catch (err) {
+      } catch (err: any) {
         console.error("Failed to delete project:", err);
-        error("Failed to delete project", "Please try again");
+        if (err.response?.status === 403) {
+          error(
+            "Permission Denied",
+            "Only project managers can delete this project",
+          );
+        } else {
+          error("Failed to delete project", "Please try again");
+        }
       }
     }
   };
@@ -335,7 +654,7 @@ export const ProjectDetailPage: React.FC = () => {
     try {
       const newCommentData = await projectAPI.addComment(
         project.id,
-        newComment
+        newComment,
       );
       setComments([newCommentData, ...comments]);
       setNewComment("");
@@ -363,11 +682,20 @@ export const ProjectDetailPage: React.FC = () => {
       await refetchSubProjects();
       success(
         "Sub-project created",
-        `${data.name} has been created successfully`
+        `${data.name} has been created successfully`,
       );
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to create sub-project:", err);
-      error("Failed to create sub-project", "Please try again");
+      if (err.response?.status === 403) {
+        error(
+          "Permission Denied",
+          "Only project managers can create sub-projects",
+        );
+      } else {
+        const errorMessage =
+          err?.response?.data?.error || err?.message || "Please try again";
+        error("Failed to create sub-project", errorMessage);
+      }
     }
   };
 
@@ -500,7 +828,6 @@ export const ProjectDetailPage: React.FC = () => {
                     },
                   ]
                 : []),
-              { label: project.name },
             ]}
           />
         )}
@@ -514,11 +841,11 @@ export const ProjectDetailPage: React.FC = () => {
                   {project.name}
                 </h1>
                 <span
-                  className={`px-3 py-1 rounded-full text-xs font-medium ${
+                  className={
                     project.status === "active"
-                      ? "bg-success/10 text-success"
-                      : "bg-muted text-muted-foreground"
-                  }`}
+                      ? "rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700 dark:bg-green-950/40 dark:text-green-400"
+                      : "rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-muted dark:text-muted-foreground"
+                  }
                 >
                   {project.status}
                 </span>
@@ -531,7 +858,7 @@ export const ProjectDetailPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3 sm:gap-4 mb-4 text-sm text-muted-foreground">
                 <div className="flex items-center gap-1">
                   <LayoutGrid size={16} />
-                  <span>{tasks.length} tasks</span>
+                  <span>{visibleTasks.length} tasks</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <Users size={16} />
@@ -608,78 +935,420 @@ export const ProjectDetailPage: React.FC = () => {
         <Tabs
           value={activeTab}
           onValueChange={(value) => setActiveTab(value as TabType)}
-          className="mb-6 md:mb-8"
+          className="mb-6 md:mb-8 w-full"
         >
-          <TabsList className="border-b border-border bg-transparent p-0 h-auto w-full justify-start overflow-x-auto">
-            {tabs.map((tab) => (
-              <TabsTrigger
-                key={tab.id}
-                value={tab.id}
-                className="pb-3 px-2 font-medium transition-colors relative flex items-center gap-2 whitespace-nowrap text-sm sm:text-base data-[state=active]:text-primary data-[state=inactive]:text-muted-foreground"
-              >
-                <tab.icon size={18} />
-                <span className="hidden sm:inline">{tab.label}</span>
-                <span className="sm:hidden">{tab.label.split(" ")[0]}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
+          <div className="border-b border-slate-200 dark:border-border">
+            <TabsList className="h-auto w-full justify-start gap-0 overflow-x-auto rounded-none border-0 bg-transparent p-0">
+              {tabs.map((tab) => (
+                <TabsTrigger
+                  key={tab.id}
+                  value={tab.id}
+                  className={cn(
+                    "relative flex items-center gap-2 whitespace-nowrap rounded-none border-b-2 border-transparent px-4 pb-3 text-sm font-medium transition-colors sm:text-base",
+                    "text-slate-500 hover:text-slate-700 dark:text-muted-foreground dark:hover:text-foreground",
+                    "data-[state=active]:border-blue-600 data-[state=active]:text-slate-900 data-[state=active]:shadow-none dark:data-[state=active]:text-foreground",
+                    "data-[state=active]:bg-transparent",
+                  )}
+                >
+                  <tab.icon size={18} />
+                  <span className="hidden sm:inline">{tab.label}</span>
+                  <span className="sm:hidden">{tab.label.split(" ")[0]}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
           {/* Tasks Tab */}
           <TabsContent value="tasks">
             <div>
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-semibold">Tasks</h2>
-                <div className="flex items-center gap-2">
-                  {/* View Switcher */}
-                  <div className="flex items-center gap-2 bg-surface border border-border rounded-lg p-1">
-                    <Button
-                      onClick={() => setViewType("board")}
-                      variant={viewType === "board" ? "default" : "ghost"}
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Board view"
-                    >
-                      <LayoutGrid size={20} />
-                    </Button>
-                    <Button
-                      onClick={() => setViewType("list")}
-                      variant={viewType === "list" ? "default" : "ghost"}
-                      size="icon"
-                      className="h-8 w-8"
-                      title="List view"
-                    >
-                      <ListIcon size={20} />
-                    </Button>
-                    <Button
-                      onClick={() => setViewType("calendar")}
-                      variant={viewType === "calendar" ? "default" : "ghost"}
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Calendar view"
-                    >
-                      <CalendarIcon size={20} />
-                    </Button>
+              {viewType !== "calendar" && (
+                <div className="mb-6 flex flex-col gap-3">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-muted">
+                      <Button
+                        type="button"
+                        onClick={() => setViewType("board")}
+                        variant="ghost"
+                        size="icon"
+                        className={cn(
+                          "h-8 w-8",
+                          viewType === "board" &&
+                            "bg-white text-foreground shadow-sm dark:bg-card",
+                        )}
+                        title="Board view"
+                      >
+                        <LayoutGrid size={18} />
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => setViewType("list")}
+                        variant="ghost"
+                        size="icon"
+                        className={cn(
+                          "h-8 w-8",
+                          viewType === "list" &&
+                            "bg-white text-foreground shadow-sm dark:bg-card",
+                        )}
+                        title="List view"
+                      >
+                        <ListIcon size={18} />
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => setViewType("calendar")}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Calendar view"
+                      >
+                        <CalendarIcon size={18} />
+                      </Button>
+                    </div>
+
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+                      <div className="relative min-w-48 max-w-80 flex-1">
+                        <Search
+                          className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                          aria-hidden
+                        />
+                        <Input
+                          type="search"
+                          value={taskSearchQuery}
+                          onChange={(e) => setTaskSearchQuery(e.target.value)}
+                          placeholder="Search tasks…"
+                          className="h-9 border-slate-200 bg-white pl-9 text-sm dark:border-border dark:bg-card"
+                        />
+                      </div>
+
+                      <Select
+                        value={taskAssigneeFilter}
+                        onValueChange={(value) => setTaskAssigneeFilter(value)}
+                      >
+                        <SelectTrigger className="h-9 w-[min(170px,40vw)] border-slate-200 text-sm dark:border-border">
+                          <SelectValue placeholder="Assignee" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All assignees</SelectItem>
+                          <SelectItem value="unassigned">Unassigned</SelectItem>
+                          {taskAssigneeOptions.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+
+                      <div
+                        className="relative"
+                        ref={projectTaskFilterPopoverRef}
+                      >
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-foreground"
+                          onClick={() => setProjectTaskFiltersOpen((o) => !o)}
+                          aria-expanded={projectTaskFiltersOpen}
+                        >
+                          <Filter size={16} className="mr-1.5" />
+                          Filters
+                        </Button>
+                        {projectTaskFiltersOpen && (
+                          <div className="absolute right-0 z-50 mt-1 w-[min(100vw-2rem,20rem)] rounded-lg border border-slate-200 bg-white p-4 shadow-lg dark:border-border dark:bg-card">
+                            <p className="mb-3 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                              Refine tasks
+                            </p>
+                            <div className="space-y-3">
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Status
+                                </label>
+                                <Select
+                                  value={taskStatusFilter}
+                                  onValueChange={(value) =>
+                                    setTaskStatusFilter(
+                                      value as Task["status"] | "all",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">
+                                      All status
+                                    </SelectItem>
+                                    <SelectItem value="todo">To Do</SelectItem>
+                                    <SelectItem value="in-progress">
+                                      In Progress
+                                    </SelectItem>
+                                    <SelectItem value="in-review">
+                                      In Review
+                                    </SelectItem>
+                                    <SelectItem value="done">Done</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Priority
+                                </label>
+                                <Select
+                                  value={taskPriorityFilter}
+                                  onValueChange={(value) =>
+                                    setTaskPriorityFilter(
+                                      value as Task["priority"] | "all",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">
+                                      All priority
+                                    </SelectItem>
+                                    <SelectItem value="low">Low</SelectItem>
+                                    <SelectItem value="medium">
+                                      Medium
+                                    </SelectItem>
+                                    <SelectItem value="high">High</SelectItem>
+                                    <SelectItem value="urgent">
+                                      Urgent
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Tags
+                                </label>
+                                <Select
+                                  value={taskTagFilter}
+                                  onValueChange={(value) =>
+                                    setTaskTagFilter(value)
+                                  }
+                                >
+                                  <SelectTrigger
+                                    className="h-9 w-full border-slate-200 text-sm"
+                                    disabled={taskTagOptions.length === 0}
+                                  >
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">
+                                      All tags
+                                    </SelectItem>
+                                    {taskTagOptions.map((t) => (
+                                      <SelectItem key={t} value={t}>
+                                        {t}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Due
+                                </label>
+                                <Select
+                                  value={taskDueFilter}
+                                  onValueChange={(value) =>
+                                    setTaskDueFilter(
+                                      value as "any" | "overdue" | "dueSoon",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="any">Any due</SelectItem>
+                                    <SelectItem value="overdue">
+                                      Overdue
+                                    </SelectItem>
+                                    <SelectItem value="dueSoon">
+                                      Due soon (7d)
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Sort
+                                </label>
+                                <Select
+                                  value={taskSortMode}
+                                  onValueChange={(value) =>
+                                    setTaskSortMode(
+                                      value as
+                                        | "created_desc"
+                                        | "due_asc"
+                                        | "priority_desc",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="due_asc">
+                                      Due date (soonest)
+                                    </SelectItem>
+                                    <SelectItem value="priority_desc">
+                                      Priority (high first)
+                                    </SelectItem>
+                                    <SelectItem value="created_desc">
+                                      Newest created
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <Protected requirePermission={canCreateTask}>
+                        <Button
+                          type="button"
+                          className="shrink-0 bg-blue-600 text-white hover:bg-blue-700"
+                          onClick={() => {
+                            setCreateTaskStatus(null);
+                            setIsCreateTaskModalOpen(true);
+                          }}
+                        >
+                          <Plus size={18} />
+                          New Task
+                        </Button>
+                      </Protected>
+                    </div>
                   </div>
 
-                  <Protected requirePermission={canCreateTask}>
-                    <Button
-                      onClick={() => {
-                        setCreateTaskStatus(null);
-                        setIsCreateTaskModalOpen(true);
-                      }}
-                    >
-                      <Plus size={20} />
-                      New Task
-                    </Button>
-                  </Protected>
+                  {hasAppliedTaskFilters && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={clearTaskFilters}
+                        className="h-8"
+                      >
+                        Clear filters
+                      </Button>
+
+                      {taskSearchQuery.trim() !== "" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskSearchQuery("")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          &ldquo;{taskSearchQuery}&rdquo;
+                          <X size={12} />
+                        </button>
+                      )}
+
+                      {taskStatusFilter !== "all" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskStatusFilter("all")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          {taskStatusFilter === "todo"
+                            ? "To Do"
+                            : taskStatusFilter === "in-progress"
+                              ? "In Progress"
+                              : taskStatusFilter === "in-review"
+                                ? "In Review"
+                                : taskStatusFilter === "done"
+                                  ? "Done"
+                                  : taskStatusFilter}
+                          <X size={12} />
+                        </button>
+                      )}
+
+                      {taskPriorityFilter !== "all" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskPriorityFilter("all")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          {taskPriorityFilter === "low"
+                            ? "Low"
+                            : taskPriorityFilter === "medium"
+                              ? "Medium"
+                              : taskPriorityFilter === "high"
+                                ? "High"
+                                : taskPriorityFilter === "urgent"
+                                  ? "Urgent"
+                                  : taskPriorityFilter}
+                          <X size={12} />
+                        </button>
+                      )}
+
+                      {taskAssigneeFilter !== "all" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskAssigneeFilter("all")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          {taskAssigneeFilter === "unassigned"
+                            ? "Unassigned"
+                            : taskAssigneeOptions.find(
+                                (a) => a.id === taskAssigneeFilter,
+                              )?.label || "Assignee"}
+                          <X size={12} />
+                        </button>
+                      )}
+
+                      {taskTagFilter !== "all" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskTagFilter("all")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          {taskTagFilter}
+                          <X size={12} />
+                        </button>
+                      )}
+
+                      {taskDueFilter !== "any" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskDueFilter("any")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          {taskDueFilter === "overdue"
+                            ? "Overdue"
+                            : "Due soon (7d)"}
+                          <X size={12} />
+                        </button>
+                      )}
+
+                      {taskSortMode !== "due_asc" && (
+                        <button
+                          type="button"
+                          onClick={() => setTaskSortMode("due_asc")}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 text-xs hover:bg-muted"
+                        >
+                          {taskSortMode === "created_desc"
+                            ? "Newest created"
+                            : taskSortMode === "priority_desc"
+                              ? "Priority (high first)"
+                              : taskSortMode}
+                          <X size={12} />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
 
               {viewType === "board" && (
                 <KanbanBoard
-                  tasks={tasks}
+                  tasks={visibleTasks}
                   onStatusChange={handleStatusChange}
-                  onTaskClick={handleEditTask}
+                  onTaskClick={handleOpenTaskDetail}
                   onTaskUpdate={handleTaskUpdate}
                   onTaskDelete={handleTaskDelete}
                   onCreateTask={(status) => {
@@ -690,13 +1359,255 @@ export const ProjectDetailPage: React.FC = () => {
               )}
               {viewType === "list" && (
                 <TaskListView
-                  tasks={tasks}
-                  onTaskClick={handleEditTask}
+                  tasks={visibleTasks}
+                  onTaskClick={handleOpenTaskDetail}
                   onTaskUpdate={handleTaskUpdate}
                   onTaskDelete={handleTaskDelete}
                 />
               )}
-              {viewType === "calendar" && <CalendarView tasks={tasks} />}
+              {viewType === "calendar" && (
+                <CalendarView
+                  tasks={visibleTasks}
+                  onTaskClick={handleOpenTaskDetail}
+                  showStatusAssigneeFilters={false}
+                  sortMode={taskSortMode}
+                  leadingSlot={
+                    <div className="flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-muted">
+                      <button
+                        type="button"
+                        onClick={() => setViewType("board")}
+                        className="rounded-md p-2 text-slate-500 transition-all hover:text-foreground dark:text-muted-foreground"
+                        title="Board view"
+                        aria-label="Board view"
+                      >
+                        <LayoutGrid size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewType("list")}
+                        className="rounded-md p-2 text-slate-500 transition-all hover:text-foreground dark:text-muted-foreground"
+                        title="List view"
+                        aria-label="List view"
+                      >
+                        <ListIcon size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewType("calendar")}
+                        className="rounded-md bg-white p-2 text-foreground shadow-sm transition-all dark:bg-card"
+                        title="Calendar view"
+                        aria-label="Calendar view"
+                      >
+                        <CalendarIcon size={18} />
+                      </button>
+                    </div>
+                  }
+                  trailingSlot={
+                    <>
+                      <Select
+                        value={taskAssigneeFilter}
+                        onValueChange={(value) => setTaskAssigneeFilter(value)}
+                      >
+                        <SelectTrigger className="h-9 w-[min(170px,42vw)] border-slate-200 text-sm dark:border-border">
+                          <SelectValue placeholder="Assignee" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All assignees</SelectItem>
+                          <SelectItem value="unassigned">Unassigned</SelectItem>
+                          {taskAssigneeOptions.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <div
+                        className="relative"
+                        ref={projectTaskFilterPopoverRef}
+                      >
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-foreground"
+                          onClick={() => setProjectTaskFiltersOpen((o) => !o)}
+                          aria-expanded={projectTaskFiltersOpen}
+                        >
+                          <Filter size={16} className="mr-1.5" />
+                          Filters
+                        </Button>
+                        {projectTaskFiltersOpen && (
+                          <div className="absolute right-0 z-50 mt-1 w-[min(100vw-2rem,20rem)] rounded-lg border border-slate-200 bg-white p-4 shadow-lg dark:border-border dark:bg-card">
+                            <p className="mb-3 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                              Refine tasks
+                            </p>
+                            <div className="space-y-3">
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Status
+                                </label>
+                                <Select
+                                  value={taskStatusFilter}
+                                  onValueChange={(value) =>
+                                    setTaskStatusFilter(
+                                      value as Task["status"] | "all",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">
+                                      All status
+                                    </SelectItem>
+                                    <SelectItem value="todo">To Do</SelectItem>
+                                    <SelectItem value="in-progress">
+                                      In Progress
+                                    </SelectItem>
+                                    <SelectItem value="in-review">
+                                      In Review
+                                    </SelectItem>
+                                    <SelectItem value="done">Done</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Priority
+                                </label>
+                                <Select
+                                  value={taskPriorityFilter}
+                                  onValueChange={(value) =>
+                                    setTaskPriorityFilter(
+                                      value as Task["priority"] | "all",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">
+                                      All priority
+                                    </SelectItem>
+                                    <SelectItem value="low">Low</SelectItem>
+                                    <SelectItem value="medium">
+                                      Medium
+                                    </SelectItem>
+                                    <SelectItem value="high">High</SelectItem>
+                                    <SelectItem value="urgent">
+                                      Urgent
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Tags
+                                </label>
+                                <Select
+                                  value={taskTagFilter}
+                                  onValueChange={(value) =>
+                                    setTaskTagFilter(value)
+                                  }
+                                >
+                                  <SelectTrigger
+                                    className="h-9 w-full border-slate-200 text-sm"
+                                    disabled={taskTagOptions.length === 0}
+                                  >
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">
+                                      All tags
+                                    </SelectItem>
+                                    {taskTagOptions.map((t) => (
+                                      <SelectItem key={t} value={t}>
+                                        {t}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Due
+                                </label>
+                                <Select
+                                  value={taskDueFilter}
+                                  onValueChange={(value) =>
+                                    setTaskDueFilter(
+                                      value as "any" | "overdue" | "dueSoon",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="any">Any due</SelectItem>
+                                    <SelectItem value="overdue">
+                                      Overdue
+                                    </SelectItem>
+                                    <SelectItem value="dueSoon">
+                                      Due soon (7d)
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-slate-500">
+                                  Sort
+                                </label>
+                                <Select
+                                  value={taskSortMode}
+                                  onValueChange={(value) =>
+                                    setTaskSortMode(
+                                      value as
+                                        | "created_desc"
+                                        | "due_asc"
+                                        | "priority_desc",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-9 w-full border-slate-200 text-sm">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="due_asc">
+                                      Due date (soonest)
+                                    </SelectItem>
+                                    <SelectItem value="priority_desc">
+                                      Priority (high first)
+                                    </SelectItem>
+                                    <SelectItem value="created_desc">
+                                      Newest created
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <Protected requirePermission={canCreateTask}>
+                        <Button
+                          type="button"
+                          className="shrink-0 bg-blue-600 text-white hover:bg-blue-700"
+                          onClick={() => {
+                            setCreateTaskStatus(null);
+                            setIsCreateTaskModalOpen(true);
+                          }}
+                        >
+                          <Plus size={18} />
+                          New Task
+                        </Button>
+                      </Protected>
+                    </>
+                  }
+                />
+              )}
             </div>
           </TabsContent>
 
@@ -749,7 +1660,7 @@ export const ProjectDetailPage: React.FC = () => {
 
                   {subProjects.map((subProject) => {
                     // Debug: log sub-project data
-                    if (process.env.NODE_ENV === "development") {
+                    if (import.meta.env.DEV) {
                       console.log("Sub-project:", subProject.name, {
                         tasksCount: (subProject as any).tasksCount,
                         tasksLength: subProject.tasks?.length,
@@ -813,7 +1724,7 @@ export const ProjectDetailPage: React.FC = () => {
                           <span className="text-xs text-muted-foreground">
                             Created{" "}
                             {new Date(
-                              subProject.createdAt
+                              subProject.createdAt,
                             ).toLocaleDateString()}
                           </span>
                           <Button
@@ -826,17 +1737,24 @@ export const ProjectDetailPage: React.FC = () => {
                                 await refetchSubProjects();
                                 success(
                                   "Sub-project deleted",
-                                  "Sub-project has been deleted successfully"
+                                  "Sub-project has been deleted successfully",
                                 );
-                              } catch (err) {
+                              } catch (err: any) {
                                 console.error(
                                   "Failed to delete sub-project:",
-                                  err
+                                  err,
                                 );
-                                error(
-                                  "Failed to delete sub-project",
-                                  "Please try again"
-                                );
+                                if (err.response?.status === 403) {
+                                  error(
+                                    "Permission Denied",
+                                    "Only project managers can delete sub-projects",
+                                  );
+                                } else {
+                                  error(
+                                    "Failed to delete sub-project",
+                                    "Please try again",
+                                  );
+                                }
                               }
                             }}
                             variant="ghost"
@@ -947,18 +1865,8 @@ export const ProjectDetailPage: React.FC = () => {
                                       project.createdBy?.id ===
                                         member.userId) ||
                                     (typeof project.createdBy === "object" &&
-                                      project.createdBy?._id ===
-                                        member.userId));
-
-                                console.log('Member action check:', {
-                                  memberUserId: member.userId,
-                                  currentUserId: currentUserId,
-                                  isCurrentUser,
-                                  isMemberCreator,
-                                  canRemoveOtherMembers,
-                                  canLeaveProject,
-                                  isProjectCreator,
-                                });
+                                      "_id" in project.createdBy &&
+                                      project.createdBy._id === member.userId));
 
                                 if (isCurrentUser) {
                                   // Current user can leave if they're not the creator
@@ -968,24 +1876,24 @@ export const ProjectDetailPage: React.FC = () => {
                                         onClick={async () => {
                                           if (
                                             !window.confirm(
-                                              "Leave this project?"
+                                              "Leave this project?",
                                             )
                                           )
                                             return;
                                           try {
                                             await projectAPI.removeMember(
                                               project.id,
-                                              member.userId
+                                              member.userId,
                                             );
                                             success(
                                               "Left project",
-                                              "You have left the project successfully"
+                                              "You have left the project successfully",
                                             );
                                             navigate("/workspaces");
                                           } catch (err: any) {
                                             console.error(
                                               "Failed to leave project:",
-                                              err
+                                              err,
                                             );
                                             const errorMessage =
                                               err?.response?.data?.error ||
@@ -993,7 +1901,7 @@ export const ProjectDetailPage: React.FC = () => {
                                               "Please try again";
                                             error(
                                               "Failed to leave project",
-                                              errorMessage
+                                              errorMessage,
                                             );
                                           }
                                         }}
@@ -1023,24 +1931,24 @@ export const ProjectDetailPage: React.FC = () => {
                                       onClick={async () => {
                                         if (
                                           !window.confirm(
-                                            "Remove this member from project?"
+                                            "Remove this member from project?",
                                           )
                                         )
                                           return;
                                         try {
                                           await projectAPI.removeMember(
                                             project.id,
-                                            member.userId
+                                            member.userId,
                                           );
                                           success(
                                             "Member removed",
-                                            "Member has been removed successfully"
+                                            "Member has been removed successfully",
                                           );
                                           await refetchProject();
                                         } catch (err: any) {
                                           console.error(
                                             "Failed to remove member:",
-                                            err
+                                            err,
                                           );
                                           const errorMessage =
                                             err?.response?.data?.error ||
@@ -1048,7 +1956,7 @@ export const ProjectDetailPage: React.FC = () => {
                                             "Please try again";
                                           error(
                                             "Failed to remove member",
-                                            errorMessage
+                                            errorMessage,
                                           );
                                         }
                                       }}
@@ -1198,7 +2106,7 @@ export const ProjectDetailPage: React.FC = () => {
                           setAttachments(fetchedAttachments || []);
                           success(
                             "File uploaded",
-                            `${file.name} has been uploaded successfully`
+                            `${file.name} has been uploaded successfully`,
                           );
                           // Reset input to allow uploading same file again
                           e.target.value = "";
@@ -1250,7 +2158,7 @@ export const ProjectDetailPage: React.FC = () => {
                             setAttachments(fetchedAttachments || []);
                             success(
                               "File uploaded",
-                              `${file.name} has been uploaded successfully`
+                              `${file.name} has been uploaded successfully`,
                             );
                             // Reset input
                             e.target.value = "";
@@ -1327,7 +2235,7 @@ export const ProjectDetailPage: React.FC = () => {
                                   ) {
                                     console.error(
                                       "Invalid file URL:",
-                                      downloadUrl
+                                      downloadUrl,
                                     );
                                     return;
                                   }
@@ -1338,11 +2246,11 @@ export const ProjectDetailPage: React.FC = () => {
                                     if (!response.ok) {
                                       console.error(
                                         "Failed to fetch file:",
-                                        response.status
+                                        response.status,
                                       );
                                       error(
                                         "Download failed",
-                                        "Failed to download file. Please try again."
+                                        "Failed to download file. Please try again.",
                                       );
                                       return;
                                     }
@@ -1364,14 +2272,14 @@ export const ProjectDetailPage: React.FC = () => {
                                     setTimeout(() => {
                                       window.URL.revokeObjectURL(blobUrl);
                                     }, 100);
-                                  } catch (error) {
+                                  } catch (downloadErr) {
                                     console.error(
                                       "Error downloading file:",
-                                      error
+                                      downloadErr,
                                     );
                                     error(
                                       "Download failed",
-                                      "Failed to download file. Please try again."
+                                      "Failed to download file. Please try again.",
                                     );
                                   }
                                 }}
@@ -1390,9 +2298,8 @@ export const ProjectDetailPage: React.FC = () => {
                                 if (!window.confirm("Delete this file?"))
                                   return;
                                 try {
-                                  const { uploadAPI } = await import(
-                                    "../api/upload"
-                                  );
+                                  const { uploadAPI } =
+                                    await import("../api/upload");
                                   await uploadAPI.deleteFile(file.id);
                                   // Reload attachments
                                   const fetchedAttachments =
@@ -1402,13 +2309,13 @@ export const ProjectDetailPage: React.FC = () => {
                                   setAttachments(fetchedAttachments || []);
                                   success(
                                     "File deleted",
-                                    "File has been deleted successfully"
+                                    "File has been deleted successfully",
                                   );
                                 } catch (err) {
                                   console.error("Failed to delete file:", err);
                                   error(
                                     "Failed to delete file",
-                                    "Please try again"
+                                    "Please try again",
                                   );
                                 }
                               }}
@@ -1431,7 +2338,11 @@ export const ProjectDetailPage: React.FC = () => {
 
           {/* Settings Tab */}
           <TabsContent value="settings">
-            <ProjectSettings project={project} onUpdate={handleUpdateProject} />
+            <ProjectSettings
+              project={project}
+              onUpdate={handleUpdateProject}
+              onOpenInviteMember={() => setIsInviteMemberModalOpen(true)}
+            />
           </TabsContent>
         </Tabs>
       </div>
@@ -1479,8 +2390,8 @@ export const ProjectDetailPage: React.FC = () => {
                       setTimeout(() => {
                         window.URL.revokeObjectURL(blobUrl);
                       }, 100);
-                    } catch (error) {
-                      console.error("Error downloading file:", error);
+                    } catch (downloadErr) {
+                      console.error("Error downloading file:", downloadErr);
                     }
                   }}
                   variant="outline"
@@ -1549,7 +2460,7 @@ export const ProjectDetailPage: React.FC = () => {
                         if (!response.ok) {
                           console.error(
                             "Failed to fetch file:",
-                            response.status
+                            response.status,
                           );
                           return;
                         }
@@ -1568,8 +2479,8 @@ export const ProjectDetailPage: React.FC = () => {
                         setTimeout(() => {
                           window.URL.revokeObjectURL(blobUrl);
                         }, 100);
-                      } catch (error) {
-                        console.error("Error downloading file:", error);
+                      } catch (downloadErr) {
+                        console.error("Error downloading file:", downloadErr);
                       }
                     }}
                   >

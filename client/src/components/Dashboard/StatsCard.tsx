@@ -27,30 +27,32 @@ export const StatsCard: React.FC<StatsCardProps> = ({
   color = "primary",
 }) => {
   return (
-    <div className="p-6 bg-surface border border-border rounded-lg">
-      <div className="flex items-start justify-between mb-4">
+    <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-card p-4 shadow-sm transition-shadow hover:shadow-md dark:border-slate-800 dark:shadow-2xl dark:shadow-indigo-500/5">
+      <div className="flex items-start justify-between mb-3">
         <div
-          className={`w-12 h-12 rounded-lg flex items-center justify-center ${colorClasses[color]}`}
+          className={`w-10 h-10 rounded-lg flex items-center justify-center ${colorClasses[color]}`}
         >
           {icon}
         </div>
-        {trend && (
-          <div
-            className={`flex items-center gap-1 text-xs font-medium ${
-              trend === "up" ? "text-success" : "text-error"
-            }`}
-          >
-            {trend === "up" ? (
-              <TrendingUp size={16} />
-            ) : (
-              <TrendingDown size={16} />
-            )}
-            {trendValue}
-          </div>
-        )}
+        <div className="min-h-[18px]">
+          {trend && (
+            <div
+              className={`flex items-center gap-1 text-xs font-medium ${
+                trend === "up" ? "text-success" : "text-error"
+              }`}
+            >
+              {trend === "up" ? (
+                <TrendingUp size={14} />
+              ) : (
+                <TrendingDown size={14} />
+              )}
+              {trendValue}
+            </div>
+          )}
+        </div>
       </div>
-      <p className="text-gray-600 dark:text-gray-400 text-sm mb-1">{label}</p>
-      <p className="text-3xl font-bold">{value}</p>
+      <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">{label}</p>
+      <p className="text-2xl font-bold leading-none">{value}</p>
     </div>
   );
 };

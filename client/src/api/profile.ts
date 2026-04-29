@@ -1,15 +1,22 @@
 import client from "./client";
 import type { User } from "../types";
 
+interface ApiEnvelope<T> {
+  success?: boolean;
+  data?: T;
+}
+
 export const profileAPI = {
   getProfile: async (): Promise<User> => {
     const { data } = await client.get("/profile");
-    return data;
+    const envelope = data as ApiEnvelope<User>;
+    return envelope.data || (data as User);
   },
 
   updateProfile: async (payload: Partial<User>): Promise<User> => {
     const { data } = await client.put("/profile", payload);
-    return data;
+    const envelope = data as ApiEnvelope<User>;
+    return envelope.data || (data as User);
   },
 
   uploadAvatar: async (file: File): Promise<{ avatarUrl: string }> => {
@@ -20,7 +27,17 @@ export const profileAPI = {
         "Content-Type": "multipart/form-data",
       },
     });
-    return data;
+
+    const payload = data as
+      | { avatarUrl?: string; data?: { avatarUrl?: string } }
+      | undefined;
+
+    const avatarUrl = payload?.avatarUrl || payload?.data?.avatarUrl;
+    if (!avatarUrl) {
+      throw new Error("Avatar URL not found in upload response");
+    }
+
+    return { avatarUrl };
   },
 
   changePassword: async (

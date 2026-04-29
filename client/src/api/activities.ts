@@ -1,5 +1,6 @@
 import client from "./client";
 import type { ActivityLog } from "../types";
+import { unwrapApiResponse } from "./response";
 
 interface ActivitiesResponse {
   success: boolean;
@@ -13,7 +14,8 @@ export const activitiesAPI = {
     const { data } = await client.get<ActivitiesResponse>(
       `/api/activities?limit=${limit}`
     );
-    return data.data.map((activity) => ({
+    const activities = unwrapApiResponse<ActivityLog[]>(data, []);
+    return activities.map((activity) => ({
       ...activity,
       timestamp: new Date(activity.timestamp),
     }));

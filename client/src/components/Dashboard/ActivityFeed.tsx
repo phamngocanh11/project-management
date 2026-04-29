@@ -1,10 +1,13 @@
 import type React from "react";
 import type { ActivityLog } from "../../types";
 import { User, FileText, CheckCircle, MessageSquare } from "lucide-react";
+import { cn } from "../../lib/utils";
 
 interface ActivityFeedProps {
   activities: ActivityLog[];
   maxItems?: number;
+  /** Tighter rows (e.g. Dashboard) */
+  compact?: boolean;
 }
 
 const activityIcons = {
@@ -26,10 +29,12 @@ const activityColors = {
 export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   activities,
   maxItems,
+  compact = false,
 }) => {
   const displayedActivities = maxItems
     ? activities.slice(0, maxItems)
     : activities;
+  const rowGap = compact ? "space-y-3" : "space-y-4";
   const formatTime = (date: Date) => {
     const now = new Date();
     const diff = now.getTime() - date.getTime();
@@ -44,48 +49,72 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   };
 
   return (
-    <div className="p-6 bg-surface border border-border rounded-lg">
-      <h3 className="font-semibold mb-4">Recent Activity</h3>
-      <div className="space-y-4">
-        {activities.length === 0 ? (
-          <p className="text-center text-gray-600 dark:text-gray-400 py-8">
-            No recent activity
-          </p>
-        ) : (
-          activities.slice(0, 8).map((activity) => {
-            const IconComponent = activityIcons[activity.type];
-            return (
-              <div
-                key={activity.id}
-                className="flex items-start gap-4 pb-4 border-b border-border last:border-0 last:pb-0"
-              >
+    <div className={rowGap}>
+      {displayedActivities.length === 0 ? (
+        <p className="text-center text-muted-foreground py-8">
+          No recent activity
+        </p>
+      ) : (
+        displayedActivities.map((activity) => {
+          const IconComponent = activityIcons[activity.type];
+          const initials = (() => {
+            const u = activity.user?.trim() || "?";
+            const parts = u.split(/\s+/).filter(Boolean);
+            if (parts.length >= 2) {
+              return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+            }
+            return u.slice(0, 2).toUpperCase();
+          })();
+          return (
+            <div
+              key={activity.id}
+              className={cn(
+                "flex items-start gap-2.5 border-b border-border last:border-0 sm:gap-3",
+                compact ? "pb-3 last:pb-0" : "pb-4 last:pb-0"
+              )}
+            >
+              <div className="relative shrink-0">
                 <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center bg-surface-light/20 shrink-0 ${
-                    activityColors[activity.type]
-                  }`}
+                  className={cn(
+                    "flex items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary",
+                    compact
+                      ? "h-8 w-8"
+                      : "h-9 w-9 border border-border/60"
+                  )}
                 >
-                  <IconComponent size={16} />
+                  {initials}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm">
-                    <span className="font-medium">{activity.user}</span>
-                    <span className="text-gray-600 dark:text-gray-400">
-                      {" "}
-                      {activity.action}{" "}
-                    </span>
-                    <span className="font-medium text-primary">
-                      {activity.target}
-                    </span>
-                  </p>
-                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                    {formatTime(activity.timestamp)}
-                  </p>
+                <div
+                  className={cn(
+                    "absolute -bottom-0.5 -right-0.5 flex items-center justify-center rounded-full border border-background bg-card shadow-sm",
+                    compact ? "h-4 w-4" : "h-5 w-5",
+                    activityColors[activity.type]
+                  )}
+                >
+                  <IconComponent size={compact ? 9 : 10} />
                 </div>
               </div>
-            );
-          })
-        )}
-      </div>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <p className={compact ? "text-[13px] leading-snug" : "text-sm"}>
+                  <span className="font-medium">{activity.user}</span>
+                  <span className="text-muted-foreground"> {activity.action} </span>
+                  <span className="font-medium text-primary">
+                    {activity.target}
+                  </span>
+                </p>
+                <p
+                  className={cn(
+                    "text-xs text-muted-foreground",
+                    compact ? "mt-0.5" : "mt-1"
+                  )}
+                >
+                  {formatTime(activity.timestamp)}
+                </p>
+              </div>
+            </div>
+          );
+        })
+      )}
     </div>
   );
 };

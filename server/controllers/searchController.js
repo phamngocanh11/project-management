@@ -1,8 +1,7 @@
 "use strict";
 
-const { Task, Project, Workspace, User } = require("../models");
+const { Project, Workspace, User } = require("../models");
 const { ProjectMember } = require("../models");
-const mongoose = require("mongoose");
 
 /**
  * @desc    Global search across tasks, projects, workspaces, and users
@@ -108,7 +107,7 @@ exports.search = async (req, res) => {
         type: "user",
         title: name,
         subtitle: user.email,
-        url: `/profile/${user._id.toString()}`,
+        url: `/profile`,
       });
     });
 

@@ -3,6 +3,7 @@
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
+const bcrypt = require("bcryptjs");
 const cloudinary = require("../configs/cloudinary");
 const { requireAuth } = require("../middlewares/auth");
 const { User } = require("../models");
@@ -59,6 +60,7 @@ router.post(
       );
 
       return res.json({
+        success: true,
         message: "Avatar uploaded successfully",
         avatarUrl: result.secure_url,
       });
@@ -68,6 +70,43 @@ router.post(
     }
   }
 );
+
+// Get profile
+router.get("/", requireAuth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).lean();
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        id: user._id?.toString(),
+        userName: user.userName,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatarUrl: user.avatarUrl,
+        bio: user.bio || "",
+        jobTitle: user.jobTitle || "",
+        department: user.department || "",
+      },
+      id: user._id?.toString(),
+      userName: user.userName,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      avatarUrl: user.avatarUrl,
+      bio: user.bio || "",
+      jobTitle: user.jobTitle || "",
+      department: user.department || "",
+    });
+  } catch (err) {
+    console.error("Profile fetch error:", err);
+    return res.status(500).json({ message: "Failed to fetch profile" });
+  }
+});
 
 // Update profile
 router.put("/", requireAuth, async (req, res) => {
@@ -83,25 +122,78 @@ router.put("/", requireAuth, async (req, res) => {
 
     const user = await User.findByIdAndUpdate(req.user.id, updateData, {
       new: true,
+      runValidators: true,
     });
 
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
     return res.json({
-      message: "Profile updated successfully",
-      user: {
-        id: req.user._id,
-        userName: req.user.userName,
-        email: req.user.email,
-        firstName: req.user.firstName,
-        lastName: req.user.lastName,
-        avatarUrl: req.user.avatarUrl,
-        bio: req.user.bio,
-        jobTitle: req.user.jobTitle,
-        department: req.user.department,
+      success: true,
+      data: {
+        id: user._id?.toString(),
+        userName: user.userName,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatarUrl: user.avatarUrl,
+        bio: user.bio || "",
+        jobTitle: user.jobTitle || "",
+        department: user.department || "",
       },
+      id: user._id?.toString(),
+      userName: user.userName,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      avatarUrl: user.avatarUrl,
+      bio: user.bio || "",
+      jobTitle: user.jobTitle || "",
+      department: user.department || "",
     });
   } catch (err) {
     console.error("Profile update error:", err);
     return res.status(500).json({ message: "Failed to update profile" });
+  }
+});
+
+// Change password
+router.post("/change-password", requireAuth, async (req, res) => {
+  try {
+    const { oldPassword, newPassword } = req.body;
+    if (!oldPassword || !newPassword) {
+      return res
+        .status(400)
+        .json({ message: "oldPassword and newPassword are required" });
+    }
+    if (newPassword.length < 6) {
+      return res
+        .status(400)
+        .json({ message: "New password must be at least 6 characters" });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const isMatch = await bcrypt.compare(oldPassword, user.hashedPassword);
+    if (!isMatch) {
+      return res.status(400).json({ message: "Old password is incorrect" });
+    }
+
+    user.hashedPassword = await bcrypt.hash(newPassword, 10);
+    await user.save();
+
+    return res.json({
+      success: true,
+      data: { message: "Password changed successfully" },
+      message: "Password changed successfully",
+    });
+  } catch (err) {
+    console.error("Change password error:", err);
+    return res.status(500).json({ message: "Failed to change password" });
   }
 });
 

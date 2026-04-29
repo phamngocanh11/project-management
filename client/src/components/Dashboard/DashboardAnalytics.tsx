@@ -49,25 +49,29 @@ export const DashboardAnalytics: React.FC<DashboardAnalyticsProps> = ({ tasks })
   ];
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
       {stats.map((stat) => (
         <div
           key={stat.label}
-          className="p-6 bg-card border border-border rounded-xl hover:border-primary/50 transition-all"
+          className="flex h-full flex-col rounded-xl border border-slate-200 bg-card p-4 shadow-sm transition-all hover:border-primary/50 dark:border-slate-800 dark:shadow-2xl dark:shadow-indigo-500/5"
         >
-          <div className="flex items-start justify-between mb-4">
-            <div className={`w-12 h-12 ${stat.bgColor} rounded-lg flex items-center justify-center`}>
-              <stat.icon size={24} className={stat.color} />
+          <div className="flex items-start justify-between mb-3">
+            <div
+              className={`w-10 h-10 ${stat.bgColor} rounded-lg flex items-center justify-center`}
+            >
+              <stat.icon size={20} className={stat.color} />
             </div>
-            {stat.percentage && (
-              <span className="text-xs font-medium text-success flex items-center gap-1">
-                <TrendingUp size={14} />
-                {stat.percentage}
-              </span>
-            )}
+            <div className="min-h-[18px]">
+              {stat.percentage && (
+                <span className="text-xs font-medium text-success flex items-center gap-1">
+                  <TrendingUp size={12} />
+                  {stat.percentage}
+                </span>
+              )}
+            </div>
           </div>
-          <p className="text-3xl font-bold mb-1">{stat.value}</p>
-          <p className="text-sm text-muted-foreground">{stat.label}</p>
+          <p className="text-2xl font-bold leading-none mb-1">{stat.value}</p>
+          <p className="text-xs text-muted-foreground">{stat.label}</p>
         </div>
       ))}
     </div>

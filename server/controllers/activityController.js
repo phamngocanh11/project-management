@@ -1,6 +1,6 @@
 "use strict";
 
-const { Notification, Comment, Task, Project, User } = require("../models");
+const { Notification, Comment, Task, Project } = require("../models");
 
 /**
  * @desc    Get recent activities for dashboard

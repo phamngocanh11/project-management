@@ -1,14 +1,28 @@
 "use client";
 
 import type React from "react";
-import { useState, useEffect } from "react";
-import { X, Calendar, User as UserIcon, Flag, Paperclip, MessageSquare, Tag as TagIcon, Plus, Send, Check, Trash2, Download } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import {
+  X,
+  Calendar,
+  User as UserIcon,
+  Flag,
+  Paperclip,
+  MessageSquare,
+  Tag as TagIcon,
+  Plus,
+  Send,
+  Check,
+  Trash2,
+  Download,
+} from "lucide-react";
 import type { Task, User, Comment } from "../../types";
 import { Protected } from "../Auth/Protected";
 import { usePermissions } from "../../hooks/usePermissions";
 import { UserSelector } from "./UserSelector";
 import { taskAPI } from "../../api/tasks";
 import { projectAPI } from "../../api/workspaces";
+import { uploadAPI } from "../../api/upload";
 
 interface TaskDrawerProps {
   task: Task | null;
@@ -30,9 +44,10 @@ interface Attachment {
   name: string;
   type: string;
   size: number;
-  uploadedBy: User;
+  uploadedBy: User | string;
   uploadedAt: string;
   url: string;
+  downloadUrl?: string;
 }
 
 export const TaskDrawer: React.FC<TaskDrawerProps> = ({
@@ -43,19 +58,36 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   onDelete,
 }) => {
   const { canEditTask, canDeleteTask } = usePermissions();
-  
+
   const [localTask, setLocalTask] = useState<Task | null>(task);
   const [subTasks, setSubTasks] = useState<SubTask[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  
+
   const [newComment, setNewComment] = useState("");
   const [newSubTask, setNewSubTask] = useState("");
-  const [importanceLevels, setImportanceLevels] = useState<Array<{ id: string; name: string; color?: string; backgroundColor?: string }>>([]);
-  const [tags, setTags] = useState<Array<{ id: string; name: string; color?: string; backgroundColor?: string }>>([]);
+  const [importanceLevels, setImportanceLevels] = useState<
+    Array<{
+      id: string;
+      name: string;
+      color?: string;
+      backgroundColor?: string;
+    }>
+  >([]);
+  const [tags, setTags] = useState<
+    Array<{
+      id: string;
+      name: string;
+      color?: string;
+      backgroundColor?: string;
+    }>
+  >([]);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   // Format date for HTML5 date input (yyyy-MM-dd)
-  const formatDateForInput = (dateString: string | null | undefined): string => {
+  const formatDateForInput = (
+    dateString: string | null | undefined,
+  ): string => {
     if (!dateString) return "";
     try {
       const date = new Date(dateString);
@@ -76,7 +108,9 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
     const loadImportanceLevels = async () => {
       if (localTask?.projectId) {
         try {
-          const data = await projectAPI.getStatusAndImportanceGroups(localTask.projectId);
+          const data = await projectAPI.getStatusAndImportanceGroups(
+            localTask.projectId,
+          );
           setImportanceLevels(data.importanceLevels || []);
         } catch (err) {
           console.error("Failed to load importance levels:", err);
@@ -108,9 +142,47 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
       setLocalTask(task);
       setEditedDescription(task.description || "");
       setComments(task.comments || []);
-      // TODO: Load sub-tasks and attachments from API
+      if (task.attachments) {
+        setAttachments(
+          task.attachments.map((att) => ({
+            id: att.id,
+            name: att.name,
+            type: att.type,
+            size: att.size ?? 0,
+            uploadedBy: att.user || att.uploadedBy,
+            uploadedAt: att.uploadedAt,
+            url: att.url,
+          })),
+        );
+      }
     }
   }, [task]);
+
+  useEffect(() => {
+    const loadAttachments = async () => {
+      if (!localTask?.id) return;
+      try {
+        const fetchedAttachments = await uploadAPI.getAttachments({
+          taskId: localTask.id,
+        });
+        setAttachments(
+          (fetchedAttachments || []).map((att) => ({
+            id: att.id,
+            name: att.name,
+            type: att.type,
+            size: att.size ?? 0,
+            uploadedBy: att.user || att.uploadedBy,
+            uploadedAt: att.uploadedAt,
+            url: att.url,
+            downloadUrl: att.downloadUrl,
+          })),
+        );
+      } catch (err) {
+        console.error("Failed to load attachments:", err);
+      }
+    };
+    loadAttachments();
+  }, [localTask?.id]);
 
   if (!isOpen || !localTask) return null;
 
@@ -133,7 +205,13 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
     const updated = { ...localTask, ...updates };
     setLocalTask(updated);
     try {
-      await taskAPI.update(localTask.id, updates as any);
+      const result = await taskAPI.update(localTask.id, updates as any);
+
+      // Log any warnings
+      if (result.warnings && result.warnings.length > 0) {
+        console.warn("Task update warnings:", result.warnings);
+      }
+
       onUpdate?.(localTask.id, updates);
     } catch (err) {
       console.error("Failed to update task:", err);
@@ -150,9 +228,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const handleAddTag = async (tagName: string) => {
     if (!localTask) return;
     if (!tagName || !tagName.trim()) return;
-    
+
     try {
-      const newTag = await taskAPI.addTag(localTask.id, { name: tagName.trim() });
+      const newTag = await taskAPI.addTag(localTask.id, {
+        name: tagName.trim(),
+      });
       setTags((prev) => [...prev, newTag]);
       // Update local task to reflect the change
       const updatedTags = [...(localTask.tags || []), newTag.name];
@@ -160,7 +240,8 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
       onUpdate?.(localTask.id, { tags: updatedTags });
     } catch (err: any) {
       console.error("Failed to add tag:", err);
-      const errorMessage = err?.response?.data?.error || err?.message || "Please try again";
+      const errorMessage =
+        err?.response?.data?.error || err?.message || "Please try again";
       alert(`Failed to add tag: ${errorMessage}`);
     }
   };
@@ -168,20 +249,22 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const handleRemoveTag = async (tagId: string) => {
     if (!localTask) return;
     if (!window.confirm("Remove this tag from task?")) return;
-    
+
     try {
       await taskAPI.removeTag(localTask.id, tagId);
       const tagToRemove = tags.find((t) => t.id === tagId);
       setTags((prev) => prev.filter((tag) => tag.id !== tagId));
       // Update local task to reflect the change
       if (tagToRemove) {
-        const updatedTags = localTask.tags?.filter((t) => t !== tagToRemove.name) || [];
+        const updatedTags =
+          localTask.tags?.filter((t) => t !== tagToRemove.name) || [];
         setLocalTask({ ...localTask, tags: updatedTags });
         onUpdate?.(localTask.id, { tags: updatedTags });
       }
     } catch (err: any) {
       console.error("Failed to remove tag:", err);
-      const errorMessage = err?.response?.data?.error || err?.message || "Please try again";
+      const errorMessage =
+        err?.response?.data?.error || err?.message || "Please try again";
       alert(`Failed to remove tag: ${errorMessage}`);
     }
   };
@@ -200,17 +283,19 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const handleToggleSubTask = (subTaskId: string) => {
     setSubTasks(
       subTasks.map((st) =>
-        st.id === subTaskId ? { ...st, completed: !st.completed } : st
-      )
+        st.id === subTaskId ? { ...st, completed: !st.completed } : st,
+      ),
     );
   };
 
   const handleAddComment = () => {
     if (!newComment.trim()) return;
+    const author = localTask.assignee;
+    if (!author) return;
     const comment: Comment = {
       id: `c${Date.now()}`,
-      taskId: localTask.id,
-      author: localTask.assignee!,
+      userId: author.id,
+      author,
       content: newComment,
       createdAt: new Date().toISOString(),
     };
@@ -237,7 +322,78 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   };
 
   const completedSubTasks = subTasks.filter((st) => st.completed).length;
-  const progressPercentage = subTasks.length > 0 ? (completedSubTasks / subTasks.length) * 100 : 0;
+  const progressPercentage =
+    subTasks.length > 0 ? (completedSubTasks / subTasks.length) * 100 : 0;
+
+  const handleUploadAttachment = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file || !localTask?.id) return;
+    try {
+      await uploadAPI.uploadFile(file, { taskId: localTask.id });
+      const fetchedAttachments = await uploadAPI.getAttachments({
+        taskId: localTask.id,
+      });
+      setAttachments(
+        (fetchedAttachments || []).map((att) => ({
+          id: att.id,
+          name: att.name,
+          type: att.type,
+          size: att.size ?? 0,
+          uploadedBy: att.user || att.uploadedBy,
+          uploadedAt: att.uploadedAt,
+          url: att.url,
+          downloadUrl: att.downloadUrl,
+        })),
+      );
+    } catch (err: any) {
+      const errorMessage =
+        err?.response?.data?.error || err?.message || "Please try again";
+      alert(`Failed to upload file: ${errorMessage}`);
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const handleDeleteAttachment = async (attachmentId: string) => {
+    if (!window.confirm("Delete this attachment?")) return;
+    try {
+      await uploadAPI.deleteFile(attachmentId);
+      setAttachments((prev) => prev.filter((file) => file.id !== attachmentId));
+    } catch (err: any) {
+      const errorMessage =
+        err?.response?.data?.error || err?.message || "Please try again";
+      alert(`Failed to delete file: ${errorMessage}`);
+    }
+  };
+
+  const handleDownloadAttachment = async (file: Attachment) => {
+    const downloadUrl = file.downloadUrl || file.url;
+    if (!downloadUrl || !downloadUrl.startsWith("http")) {
+      alert("Invalid file URL");
+      return;
+    }
+    try {
+      const response = await fetch(downloadUrl);
+      if (!response.ok) {
+        alert("Failed to download file");
+        return;
+      }
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = file.name;
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 100);
+    } catch {
+      alert("Failed to download file");
+    }
+  };
 
   return (
     <>
@@ -261,10 +417,14 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 className="w-full text-2xl font-bold bg-transparent border-none focus:outline-none focus:ring-0 disabled:opacity-100"
               />
               <div className="flex items-center gap-2 mt-2 flex-wrap">
-                <span className={`px-3 py-1 rounded-full text-xs font-medium border ${statusColors[localTask.status]}`}>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-medium border ${statusColors[localTask.status]}`}
+                >
                   {localTask.status.replace("-", " ")}
                 </span>
-                <span className={`px-3 py-1 rounded-full text-xs font-medium border ${priorityColors[localTask.priority]}`}>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-medium border ${priorityColors[localTask.priority]}`}
+                >
                   {localTask.priority}
                 </span>
               </div>
@@ -283,7 +443,9 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
           {/* Description */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-muted-foreground">DESCRIPTION</h3>
+              <h3 className="text-sm font-semibold text-muted-foreground">
+                DESCRIPTION
+              </h3>
               <Protected requirePermission={canEditTask}>
                 {!isEditingDescription && (
                   <button
@@ -331,18 +493,24 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
           {/* Status & Priority */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold text-muted-foreground block mb-2">STATUS</label>
+              <label className="text-xs font-semibold text-muted-foreground block mb-2">
+                STATUS
+              </label>
               <Protected
                 requirePermission={canEditTask}
                 fallback={
-                  <span className={`block px-3 py-2 rounded-lg text-sm font-medium ${statusColors[localTask.status]}`}>
+                  <span
+                    className={`block px-3 py-2 rounded-lg text-sm font-medium ${statusColors[localTask.status]}`}
+                  >
                     {localTask.status.replace("-", " ")}
                   </span>
                 }
               >
                 <select
                   value={localTask.status}
-                  onChange={(e) => handleUpdate({ status: e.target.value as Task["status"] })}
+                  onChange={(e) =>
+                    handleUpdate({ status: e.target.value as Task["status"] })
+                  }
                   className="w-full px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-sm"
                 >
                   <option value="todo">To Do</option>
@@ -354,18 +522,26 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-muted-foreground block mb-2">PRIORITY</label>
+              <label className="text-xs font-semibold text-muted-foreground block mb-2">
+                PRIORITY
+              </label>
               <Protected
                 requirePermission={canEditTask}
                 fallback={
-                  <span className={`block px-3 py-2 rounded-lg text-sm font-medium border ${priorityColors[localTask.priority]}`}>
+                  <span
+                    className={`block px-3 py-2 rounded-lg text-sm font-medium border ${priorityColors[localTask.priority]}`}
+                  >
                     {localTask.priority}
                   </span>
                 }
               >
                 <select
                   value={localTask.priority}
-                  onChange={(e) => handleUpdate({ priority: e.target.value as Task["priority"] })}
+                  onChange={(e) =>
+                    handleUpdate({
+                      priority: e.target.value as Task["priority"],
+                    })
+                  }
                   className="w-full px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-sm"
                 >
                   <option value="low">Low</option>
@@ -379,7 +555,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 
           {/* Assignee */}
           <div>
-            <label className="text-xs font-semibold text-muted-foreground block mb-2 flex items-center gap-2">
+            <label className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-2">
               <UserIcon size={14} />
               ASSIGNEE
             </label>
@@ -398,9 +574,12 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                     {localTask.assignee.avatarUrl ? (
                       <img
                         src={localTask.assignee.avatarUrl}
-                        alt={localTask.assignee.firstName && localTask.assignee.lastName
-                          ? `${localTask.assignee.firstName} ${localTask.assignee.lastName}`
-                          : localTask.assignee.userName}
+                        alt={
+                          localTask.assignee.firstName &&
+                          localTask.assignee.lastName
+                            ? `${localTask.assignee.firstName} ${localTask.assignee.lastName}`
+                            : localTask.assignee.userName
+                        }
                         className="w-10 h-10 rounded-full object-cover"
                       />
                     ) : (
@@ -410,15 +589,20 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                     )}
                     <div>
                       <p className="font-medium text-sm">
-                        {localTask.assignee.firstName && localTask.assignee.lastName
+                        {localTask.assignee.firstName &&
+                        localTask.assignee.lastName
                           ? `${localTask.assignee.firstName} ${localTask.assignee.lastName}`
                           : localTask.assignee.userName}
                       </p>
-                      <p className="text-xs text-muted-foreground">{localTask.assignee.email}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {localTask.assignee.email}
+                      </p>
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground p-3 bg-muted/30 rounded-lg">No assignee</p>
+                  <p className="text-sm text-muted-foreground p-3 bg-muted/30 rounded-lg">
+                    No assignee
+                  </p>
                 )}
               </>
             )}
@@ -427,14 +611,16 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
           {/* Importance */}
           {importanceLevels.length > 0 && (
             <div>
-              <label className="text-xs font-semibold text-muted-foreground block mb-2 flex items-center gap-2">
+              <label className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-2">
                 <Flag size={14} />
                 IMPORTANCE
               </label>
               <Protected requirePermission={canEditTask}>
                 <select
                   value={localTask.importanceId || ""}
-                  onChange={(e) => handleUpdate({ importanceId: e.target.value || undefined })}
+                  onChange={(e) =>
+                    handleUpdate({ importanceId: e.target.value || undefined })
+                  }
                   className="w-full px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-sm"
                 >
                   <option value="">No importance</option>
@@ -447,7 +633,8 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               </Protected>
               {!canEditTask() && (
                 <p className="text-sm text-muted-foreground mt-2 px-3 py-2 bg-muted/30 rounded-lg">
-                  {importanceLevels.find((i) => i.id === localTask.importanceId)?.name || "No importance"}
+                  {importanceLevels.find((i) => i.id === localTask.importanceId)
+                    ?.name || "No importance"}
                 </p>
               )}
             </div>
@@ -455,7 +642,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 
           {/* Dates */}
           <div>
-            <label className="text-xs font-semibold text-muted-foreground block mb-2 flex items-center gap-2">
+            <label className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-2">
               <Calendar size={14} />
               DATES
             </label>
@@ -468,7 +655,9 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   type="date"
                   value={formatDateForInput(localTask.startDate)}
                   disabled={!canEditTask()}
-                  onChange={(e) => handleUpdate({ startDate: e.target.value || undefined })}
+                  onChange={(e) =>
+                    handleUpdate({ startDate: e.target.value || undefined })
+                  }
                   className="w-full px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-sm disabled:opacity-50"
                 />
               </div>
@@ -480,7 +669,9 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   type="date"
                   value={formatDateForInput(localTask.dueDate)}
                   disabled={!canEditTask()}
-                  onChange={(e) => handleUpdate({ dueDate: e.target.value || undefined })}
+                  onChange={(e) =>
+                    handleUpdate({ dueDate: e.target.value || undefined })
+                  }
                   className="w-full px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-sm disabled:opacity-50"
                 />
               </div>
@@ -489,7 +680,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 
           {/* Tags */}
           <div>
-            <label className="text-xs font-semibold text-muted-foreground block mb-2 flex items-center gap-2">
+            <label className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-2">
               <TagIcon size={14} />
               TAGS
             </label>
@@ -504,38 +695,36 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   }}
                 >
                   {tag.name}
-                  <Protected requirePermission={canEditTask}>
-                    <button
-                      onClick={() => handleRemoveTag(tag.id)}
-                      className="hover:text-error transition-colors"
-                    >
-                      <X size={12} />
-                    </button>
-                  </Protected>
+                  <button
+                    onClick={() => handleRemoveTag(tag.id)}
+                    className="hover:text-error transition-colors"
+                  >
+                    <X size={12} />
+                  </button>
                 </span>
               ))}
               {tags.length === 0 && (
                 <p className="text-sm text-muted-foreground">No tags</p>
               )}
             </div>
-            <Protected requirePermission={canEditTask}>
-              <button
-                onClick={() => {
-                  const tagName = prompt("Enter tag name:");
-                  if (tagName) handleAddTag(tagName);
-                }}
-                className="w-full px-3 py-2 text-sm border border-dashed border-border hover:border-primary rounded-lg text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Plus size={14} className="inline mr-1" />
-                Add Tag
-              </button>
-            </Protected>
+            <button
+              onClick={() => {
+                const tagName = prompt("Enter tag name:");
+                if (tagName) handleAddTag(tagName);
+              }}
+              className="w-full px-3 py-2 text-sm border border-dashed border-border hover:border-primary rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <Plus size={14} className="inline mr-1" />
+              Add Tag
+            </button>
           </div>
 
           {/* Sub-tasks */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-semibold text-muted-foreground">SUB-TASKS</h3>
+              <h3 className="text-xs font-semibold text-muted-foreground">
+                SUB-TASKS
+              </h3>
               <span className="text-xs text-muted-foreground">
                 {completedSubTasks} of {subTasks.length}
               </span>
@@ -566,18 +755,26 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                         : "border-border hover:border-primary"
                     }`}
                   >
-                    {subTask.completed && <Check size={12} className="text-background" />}
+                    {subTask.completed && (
+                      <Check size={12} className="text-background" />
+                    )}
                   </button>
                   <span
                     className={`flex-1 text-sm ${
-                      subTask.completed ? "line-through text-muted-foreground" : ""
+                      subTask.completed
+                        ? "line-through text-muted-foreground"
+                        : ""
                     }`}
                   >
                     {subTask.title}
                   </span>
                   <Protected requirePermission={canEditTask}>
                     <button
-                      onClick={() => setSubTasks(subTasks.filter((st) => st.id !== subTask.id))}
+                      onClick={() =>
+                        setSubTasks(
+                          subTasks.filter((st) => st.id !== subTask.id),
+                        )
+                      }
                       className="opacity-0 group-hover:opacity-100 text-error hover:bg-error/10 p-1 rounded transition-all"
                     >
                       <X size={14} />
@@ -593,7 +790,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   type="text"
                   value={newSubTask}
                   onChange={(e) => setNewSubTask(e.target.value)}
-                  onKeyPress={(e) => e.key === "Enter" && handleAddSubTask()}
+                  onKeyDown={(e) => e.key === "Enter" && handleAddSubTask()}
                   placeholder="Add a sub-task..."
                   className="flex-1 px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-sm"
                 />
@@ -614,9 +811,18 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 <Paperclip size={14} />
                 ATTACHMENTS ({attachments.length})
               </h3>
-              <Protected requirePermission={canEditTask}>
-                <button className="text-xs text-primary hover:underline">Upload</button>
-              </Protected>
+              <button
+                onClick={() => uploadInputRef.current?.click()}
+                className="text-xs text-primary hover:underline"
+              >
+                Upload
+              </button>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                className="hidden"
+                onChange={handleUploadAttachment}
+              />
             </div>
 
             {attachments.length > 0 ? (
@@ -630,18 +836,26 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                       <Paperclip size={16} className="text-primary" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm truncate">{file.name}</p>
-                      <p className="text-xs text-muted-foreground">{formatFileSize(file.size)}</p>
+                      <p className="font-medium text-sm truncate">
+                        {file.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatFileSize(file.size)}
+                      </p>
                     </div>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button className="p-1.5 hover:bg-background rounded transition-colors">
+                      <button
+                        onClick={() => handleDownloadAttachment(file)}
+                        className="p-1.5 hover:bg-background rounded transition-colors"
+                      >
                         <Download size={14} />
                       </button>
-                      <Protected requirePermission={canEditTask}>
-                        <button className="p-1.5 text-error hover:bg-error/10 rounded transition-colors">
-                          <Trash2 size={14} />
-                        </button>
-                      </Protected>
+                      <button
+                        onClick={() => handleDeleteAttachment(file.id)}
+                        className="p-1.5 text-error hover:bg-error/10 rounded transition-colors"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -662,20 +876,30 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               {comments.map((comment) => (
                 <div key={comment.id} className="flex gap-3">
                   <div className="w-8 h-8 gradient-primary rounded-full flex items-center justify-center text-background text-xs font-bold shrink-0">
-                    {comment.author.userName?.[0]?.toUpperCase() || "?"}
+                    {(
+                      comment.author?.userName?.[0] ||
+                      comment.author?.name?.[0] ||
+                      comment.user?.userName?.[0] ||
+                      "?"
+                    ).toUpperCase()}
                   </div>
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-semibold text-sm">
-                        {comment.author.firstName && comment.author.lastName
+                        {comment.author?.firstName && comment.author?.lastName
                           ? `${comment.author.firstName} ${comment.author.lastName}`
-                          : comment.author.userName}
+                          : comment.author?.userName ||
+                            comment.author?.name ||
+                            comment.user?.userName ||
+                            "Unknown"}
                       </span>
                       <span className="text-xs text-muted-foreground">
                         {new Date(comment.createdAt).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap">{comment.content}</p>
+                    <p className="text-sm whitespace-pre-wrap">
+                      {comment.content}
+                    </p>
                   </div>
                 </div>
               ))}

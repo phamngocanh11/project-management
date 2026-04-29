@@ -1,341 +1,320 @@
 "use client";
 
-import type React from "react";
 import { useEffect, useState } from "react";
+import type { FC } from "react";
 import { useAuth } from "../hooks/useAuth";
-import { authAPI } from "../api/auth";
+import { profileAPI } from "../api/profile";
+import { taskAPI } from "../api/tasks";
+import { workspaceAPI } from "../api/workspaces";
 import {
   User as UserIcon,
   Settings,
   Loader,
-  CheckSquare,
+  CheckCircle2,
+  ClipboardList,
   FolderKanban,
-  Target,
-  Users,
-  Award,
-  TrendingUp,
-  AlertCircle,
-  BookOpen,
+  Briefcase,
+  Building2,
+  Mail,
+  Clock,
 } from "lucide-react";
+import { Link } from "react-router-dom";
+import type { Task, User } from "../types";
+import { StatsCard } from "../components/Dashboard/StatsCard";
+import { cn } from "../lib/utils";
 
-export const ProfilePage: React.FC = () => {
+interface ProfileStats {
+  workspaces: number;
+  assignedTasks: number;
+  completedTasks: number;
+  inProgressTasks: number;
+}
+
+function taskStatusBadge(status: Task["status"]): { label: string; className: string } {
+  const map: Record<Task["status"], { label: string; className: string }> = {
+    todo: {
+      label: "To do",
+      className: "bg-slate-100 text-slate-700 dark:bg-slate-800/80 dark:text-slate-200",
+    },
+    "in-progress": {
+      label: "In progress",
+      className: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
+    },
+    "in-review": {
+      label: "In review",
+      className: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200",
+    },
+    done: {
+      label: "Done",
+      className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200",
+    },
+  };
+  return map[status];
+}
+
+export const ProfilePage: FC = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [profileData, setProfileData] = useState<any>(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [profileData, setProfileData] = useState<User | null>(null);
+  const [stats, setStats] = useState<ProfileStats>({
+    workspaces: 0,
+    assignedTasks: 0,
+    completedTasks: 0,
+    inProgressTasks: 0,
+  });
+  const [recentTasks, setRecentTasks] = useState<Task[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        setLoading(true);
+
+        const [profile, workspaces, tasks] = await Promise.all([
+          profileAPI.getProfile(),
+          workspaceAPI.getAll(),
+          taskAPI.getMyTasks(),
+        ]);
+
+        const completedTasks = tasks.filter((task) => task.status === "done").length;
+        const inProgressTasks = tasks.filter(
+          (task) => task.status === "in-progress" || task.status === "in-review"
+        ).length;
+
+        setProfileData(profile);
+        setStats({
+          workspaces: workspaces.length,
+          assignedTasks: tasks.length,
+          completedTasks,
+          inProgressTasks,
+        });
+        setRecentTasks(tasks.slice(0, 6));
+      } catch (loadErr) {
+        setError("Failed to load profile data.");
+        console.error("Failed to load profile:", loadErr);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     loadProfile();
   }, []);
 
-  const loadProfile = async () => {
-    try {
-      const data = await authAPI.getMe();
-      setProfileData(data);
-    } catch (error) {
-      console.error("Failed to load profile:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
+      <div className="flex min-h-[60vh] items-center justify-center">
         <Loader className="animate-spin" size={32} />
       </div>
     );
   }
 
   const userData = profileData || user;
-
-  // Empty arrays - data can be fetched from API if needed
-  const myTasks: any[] = [];
-  const recentProjects: any[] = [];
-  const collaborators: any[] = [];
-  const goals: any[] = [];
-  const certificates: any[] = [];
+  const fullName =
+    userData?.firstName && userData?.lastName
+      ? `${userData.firstName} ${userData.lastName}`
+      : userData?.name || userData?.userName || "User";
 
   return (
-    <div className="max-w-7xl mx-auto p-8">
-          {/* Header */}
-          <div className="flex items-start justify-between mb-8">
-            <div className="flex items-center gap-6">
-              <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-border bg-surface">
-                {userData?.avatarUrl ? (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      {/* Cover + identity */}
+      <div className="mb-8 overflow-hidden rounded-2xl border border-slate-100 bg-gradient-to-b from-slate-50/90 via-white to-white shadow-sm dark:border-border dark:from-slate-900/40 dark:via-card dark:to-card">
+        <div className="relative h-24 overflow-hidden sm:h-28">
+          <div
+            className="absolute inset-0 bg-gradient-to-r from-sky-100/90 via-indigo-50/80 to-slate-100/90 dark:from-sky-950/40 dark:via-indigo-950/30 dark:to-slate-900/50"
+            aria-hidden
+          />
+          <div
+            className="absolute inset-0 opacity-[0.12] dark:opacity-[0.08]"
+            style={{
+              backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%2394a3b8' fill-opacity='0.35'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
+            }}
+          />
+        </div>
+
+        <div className="relative px-5 pb-6 pt-0 sm:px-8">
+          <div className="-mt-12 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-end">
+              <div className="h-28 w-28 shrink-0 overflow-hidden rounded-full border-4 border-white bg-surface shadow-md dark:border-card">
+                {userData?.avatarUrl && !avatarLoadFailed ? (
                   <img
                     src={userData.avatarUrl}
-                    alt={userData.userName}
-                    className="w-full h-full object-cover"
+                    alt=""
+                    className="h-full w-full object-cover"
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarLoadFailed(true)}
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-primary/10">
-                    <UserIcon size={40} className="text-primary" />
+                  <div className="flex h-full w-full items-center justify-center bg-primary/10">
+                    <UserIcon size={40} className="text-primary" strokeWidth={1.5} />
                   </div>
                 )}
               </div>
-              <div>
-                <h1 className="text-3xl font-bold mb-1">
-                  {userData?.firstName && userData?.lastName
-                    ? `${userData.firstName} ${userData.lastName}`
-                    : userData?.userName || "User"}
+              <div className="pb-0.5 sm:pb-1">
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-foreground sm:text-3xl">
+                  {fullName}
                 </h1>
-                <p className="text-gray-600 dark:text-gray-400">
+                <p className="mt-1 text-sm text-slate-500 dark:text-muted-foreground">
                   {userData?.email}
                 </p>
               </div>
             </div>
-            <a
-              href="/settings"
-              className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg hover:bg-surface-hover transition-colors"
-            >
-              <Settings size={18} />
-              Edit Profile
-            </a>
-          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Column - Main Content */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* My Tasks */}
-              <div className="bg-surface border border-border rounded-xl p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold flex items-center gap-2">
-                    <CheckSquare size={20} className="text-primary" />
-                    My tasks
-                  </h2>
-                  <button className="text-sm text-primary hover:underline">
-                    View all
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {myTasks.map((task) => (
+            <Link
+              to="/settings"
+              className={cn(
+                "inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition-colors",
+                "hover:bg-slate-50 dark:border-slate-600 dark:bg-transparent dark:text-slate-300 dark:hover:bg-slate-800/80"
+              )}
+            >
+              <Settings size={16} strokeWidth={1.5} />
+              Edit Profile
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-6 rounded-lg border border-error/20 bg-error/10 p-4 text-error">
+          {error}
+        </div>
+      )}
+
+      {/* 70% / 30% */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-10">
+        <div className="space-y-6 lg:col-span-7">
+          {/* Assigned tasks */}
+          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
+            <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
+              <ClipboardList size={20} className="text-primary" strokeWidth={1.5} />
+              Assigned Tasks
+            </h2>
+            {recentTasks.length === 0 ? (
+              <p className="text-sm text-muted-foreground">You have no assigned tasks yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {recentTasks.map((task) => {
+                  const badge = taskStatusBadge(task.status);
+                  return (
                     <div
                       key={task.id}
-                      className="flex items-center gap-3 p-3 bg-background rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+                      className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                     >
-                      <input
-                        type="checkbox"
-                        className="w-4 h-4 rounded border-border"
-                      />
-                      <div className="flex-1">
-                        <p className="font-medium text-sm">{task.title}</p>
-                        <p className="text-xs text-gray-600 dark:text-gray-400">
-                          {task.project}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-slate-900 dark:text-foreground">
+                          {task.title}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Priority: {task.priority}
                         </p>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* My Recent Projects */}
-              <div className="bg-surface border border-border rounded-xl p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold flex items-center gap-2">
-                    <FolderKanban size={20} className="text-primary" />
-                    My recent projects
-                  </h2>
-                  <button className="text-sm text-primary hover:underline">
-                    View all
-                  </button>
-                </div>
-                <div className="space-y-4">
-                  {recentProjects.map((project) => (
-                    <div
-                      key={project.id}
-                      className="p-4 bg-background rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="font-medium">{project.name}</p>
-                        <span className="text-sm text-gray-600 dark:text-gray-400">
-                          {project.progress}%
-                        </span>
-                      </div>
-                      <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full ${project.color} transition-all`}
-                          style={{ width: `${project.progress}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* My Goals */}
-              <div className="bg-surface border border-border rounded-xl p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold flex items-center gap-2">
-                    <Target size={20} className="text-primary" />
-                    My goals
-                  </h2>
-                  <button className="text-sm text-primary hover:underline">
-                    Add goal
-                  </button>
-                </div>
-                {goals.length > 0 ? (
-                  <div className="space-y-4">
-                    {goals.map((goal) => (
-                      <div
-                        key={goal.id}
-                        className="p-4 bg-background rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+                      <span
+                        className={cn(
+                          "inline-flex w-fit shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide",
+                          badge.className
+                        )}
                       >
-                        <div className="flex items-center justify-between mb-2">
-                          <div className="flex items-center gap-2">
-                            <p className="font-medium">{goal.title}</p>
-                            {goal.status === "on-track" && (
-                              <span className="text-xs px-2 py-1 bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 rounded-full flex items-center gap-1">
-                                <TrendingUp size={12} />
-                                On track
-                              </span>
-                            )}
-                            {goal.status === "at-risk" && (
-                              <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300 rounded-full flex items-center gap-1">
-                                <AlertCircle size={12} />
-                                At risk
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-sm text-gray-600 dark:text-gray-400">
-                            {goal.progress}%
-                          </span>
-                        </div>
-                        <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full ${goal.color} transition-all`}
-                            style={{ width: `${goal.progress}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-8">
-                    <p className="text-gray-600 dark:text-gray-400 mb-2">
-                      You don't own any goals yet
-                    </p>
-                    <p className="text-sm text-gray-500 dark:text-gray-500">
-                      Add a goal so the team can see what you hope to achieve.
-                    </p>
-                  </div>
-                )}
+                        {badge.label}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
+            )}
+          </div>
+
+          {/* Work summary — same card pattern as Dashboard StatsCard */}
+          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
+            <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
+              <CheckCircle2 size={20} className="text-primary" strokeWidth={1.5} />
+              Work Summary
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <StatsCard
+                label="Total assigned"
+                value={stats.assignedTasks}
+                icon={<ClipboardList size={20} strokeWidth={1.5} />}
+                color="primary"
+              />
+              <StatsCard
+                label="Completed"
+                value={stats.completedTasks}
+                icon={<CheckCircle2 size={20} strokeWidth={1.5} />}
+                color="success"
+              />
+              <StatsCard
+                label="In progress"
+                value={stats.inProgressTasks}
+                icon={<Clock size={20} strokeWidth={1.5} />}
+                color="warning"
+              />
+              <StatsCard
+                label="Workspaces"
+                value={stats.workspaces}
+                icon={<FolderKanban size={20} strokeWidth={1.5} />}
+                color="accent"
+              />
             </div>
+          </div>
+        </div>
 
-            {/* Right Column - Sidebar */}
-            <div className="space-y-6">
-              {/* Frequent Collaborators */}
-              <div className="bg-surface border border-border rounded-xl p-6">
-                <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
-                  <Users size={20} className="text-primary" />
-                  Frequent collaborators
-                </h2>
-                {collaborators.length > 0 ? (
-                  <div className="space-y-3 mb-4">
-                    {collaborators.map((collab) => (
-                      <div
-                        key={collab.id}
-                        className="flex items-center gap-3 p-2 rounded-lg hover:bg-background transition-colors cursor-pointer"
-                      >
-                        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                          <UserIcon size={18} className="text-primary" />
-                        </div>
-                        <span className="text-sm font-medium">
-                          {collab.name}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-6 mb-4">
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      This space is for your frequent collaborators.
-                    </p>
-                  </div>
-                )}
-                <button className="w-full px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm">
-                  Invite teammates
-                </button>
+        {/* Profile details — 30% */}
+        <div className="lg:col-span-3">
+          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
+            <h2 className="mb-4 text-lg font-semibold">Profile details</h2>
+            <div className="space-y-4 text-sm">
+              <div>
+                <p className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                  <Mail size={14} strokeWidth={1.5} className="shrink-0" />
+                  Email
+                </p>
+                <p className="font-medium text-slate-900 dark:text-foreground">{userData?.email}</p>
               </div>
-
-              {/* Asana Academy */}
-              <div className="bg-surface border border-border rounded-xl p-6">
-                <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
-                  <BookOpen size={20} className="text-primary" />
-                  Asana Academy
-                </h2>
-
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-sm font-semibold mb-3">Certificates</h3>
-                    {certificates.map((cert) => (
-                      <div
-                        key={cert.id}
-                        className="p-4 bg-background rounded-lg border border-border"
-                      >
-                        <div className="flex items-start justify-between mb-2">
-                          <div className="flex-1">
-                            <p className="font-medium text-sm">{cert.name}</p>
-                            <p className="text-xs text-gray-600 dark:text-gray-400">
-                              {cert.courses} courses
-                            </p>
-                          </div>
-                          <Award size={24} className="text-gray-400" />
-                        </div>
-                        <div className="flex items-center gap-2 mt-3">
-                          <span className="text-xs px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded-full">
-                            {cert.status === "not-started"
-                              ? "Not started"
-                              : cert.status}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div>
-                    <h3 className="text-sm font-semibold mb-2">Skills</h3>
-                    <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">
-                      Complete courses to earn skills
-                    </p>
-                    <button className="w-full px-4 py-2 border border-border rounded-lg hover:bg-surface-hover transition-colors text-sm">
-                      Browse courses
-                    </button>
-                  </div>
-                </div>
+              <div>
+                <p className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                  <Briefcase size={14} strokeWidth={1.5} className="shrink-0" />
+                  Job title
+                </p>
+                <p className="font-medium text-slate-900 dark:text-foreground">
+                  {userData?.jobTitle || "Not set"}
+                </p>
               </div>
-
-              {/* About */}
-              <div className="bg-surface border border-border rounded-xl p-6">
-                <h2 className="text-lg font-semibold mb-4">About</h2>
-                <div className="space-y-3 text-sm">
-                  <div>
-                    <p className="text-gray-600 dark:text-gray-400 mb-1">
-                      Email
-                    </p>
-                    <p className="font-medium">{userData?.email}</p>
-                  </div>
-                  <div>
-                    <p className="text-gray-600 dark:text-gray-400 mb-1">
-                      Member since
-                    </p>
-                    <p className="font-medium">
-                      {userData?.createdAt
-                        ? new Date(userData.createdAt).toLocaleDateString(
-                            "en-US",
-                            {
-                              month: "short",
-                              day: "numeric",
-                              year: "numeric",
-                            }
-                          )
-                        : "N/A"}
-                    </p>
-                  </div>
-                </div>
+              <div>
+                <p className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                  <Building2 size={14} strokeWidth={1.5} className="shrink-0" />
+                  Department
+                </p>
+                <p className="font-medium text-slate-900 dark:text-foreground">
+                  {userData?.department || "Not set"}
+                </p>
+              </div>
+              <div>
+                <p className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                  <FolderKanban size={14} strokeWidth={1.5} className="shrink-0" />
+                  Member since
+                </p>
+                <p className="font-medium text-slate-900 dark:text-foreground">
+                  {userData?.createdAt
+                    ? new Date(userData.createdAt).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })
+                    : "N/A"}
+                </p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-medium text-slate-500 dark:text-muted-foreground">
+                  Bio
+                </p>
+                <p className="font-medium leading-relaxed text-slate-900 dark:text-foreground">
+                  {userData?.bio || "No bio yet"}
+                </p>
               </div>
             </div>
           </div>
+        </div>
+      </div>
     </div>
   );
 };

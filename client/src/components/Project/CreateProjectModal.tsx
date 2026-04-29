@@ -4,6 +4,7 @@ import type { Project } from "../../types";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -22,7 +23,9 @@ import {
 interface CreateProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (project: Omit<Project, "id" | "createdAt" | "members" | "tasks">) => void;
+  onCreate: (
+    project: Omit<Project, "id" | "createdAt" | "members" | "tasks">,
+  ) => void;
   workspaceId?: string;
   initialData?: {
     name: string;
@@ -40,8 +43,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 }) => {
   const isEditMode = !!initialData;
   const [name, setName] = useState(initialData?.name || "");
-  const [description, setDescription] = useState(initialData?.description || "");
-  const [status, setStatus] = useState<"active" | "archived">(initialData?.status || "active");
+  const [description, setDescription] = useState(
+    initialData?.description || "",
+  );
+  const [status, setStatus] = useState<"active" | "archived">(
+    initialData?.status || "active",
+  );
 
   React.useEffect(() => {
     if (initialData) {
@@ -85,6 +92,11 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               {isEditMode ? "Edit Project" : "Create New Project"}
             </DialogTitle>
           </div>
+          <DialogDescription className="sr-only">
+            {isEditMode
+              ? "Edit project details"
+              : "Create a new project in your workspace"}
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -115,7 +127,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
           <div className="space-y-2">
             <Label htmlFor="project-status">Status</Label>
-            <Select value={status} onValueChange={(value) => setStatus(value as "active" | "archived")}>
+            <Select
+              value={status}
+              onValueChange={(value) =>
+                setStatus(value as "active" | "archived")
+              }
+            >
               <SelectTrigger id="project-status">
                 <SelectValue />
               </SelectTrigger>
@@ -127,7 +144,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
           </div>
 
           <div className="flex gap-3 pt-4">
-            <Button type="button" variant="outline" onClick={onClose} className="flex-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="flex-1"
+            >
               Cancel
             </Button>
             <Button type="submit" className="flex-1">

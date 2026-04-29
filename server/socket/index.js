@@ -8,9 +8,21 @@ let io;
 
 // Initialize Socket.IO
 function initializeSocket(httpServer) {
+  // Allow multiple client URLs (dev ports 5173, 5174, etc.)
+  const allowedOrigins = process.env.CLIENT_URL
+    ? [process.env.CLIENT_URL]
+    : [
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:5175",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
+        "http://127.0.0.1:5175",
+      ];
+
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.CLIENT_URL || "http://localhost:5173",
+      origin: allowedOrigins,
       methods: ["GET", "POST"],
       credentials: true,
     },
@@ -20,7 +32,7 @@ function initializeSocket(httpServer) {
   io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth.token;
-      
+
       if (!token) {
         return next(new Error("Authentication error: No token provided"));
       }
@@ -42,47 +54,40 @@ function initializeSocket(httpServer) {
 
   // Connection handler
   io.on("connection", (socket) => {
-    console.log(`User connected: ${socket.userId}`);
-
     // Join user's personal room
     socket.join(`user:${socket.userId}`);
 
     // Join workspace rooms
     socket.on("join:workspace", (workspaceId) => {
       socket.join(`workspace:${workspaceId}`);
-      console.log(`User ${socket.userId} joined workspace ${workspaceId}`);
     });
 
     // Leave workspace rooms
     socket.on("leave:workspace", (workspaceId) => {
       socket.leave(`workspace:${workspaceId}`);
-      console.log(`User ${socket.userId} left workspace ${workspaceId}`);
     });
 
     // Join project rooms
     socket.on("join:project", (projectId) => {
       socket.join(`project:${projectId}`);
-      console.log(`User ${socket.userId} joined project ${projectId}`);
     });
 
     // Leave project rooms
     socket.on("leave:project", (projectId) => {
       socket.leave(`project:${projectId}`);
-      console.log(`User ${socket.userId} left project ${projectId}`);
     });
 
     // Typing indicators
     socket.on("typing:start", ({ taskId, userName }) => {
-      socket.to(`task:${taskId}`).emit("user:typing", { userId: socket.userId, userName });
+      socket
+        .to(`task:${taskId}`)
+        .emit("user:typing", { userId: socket.userId, userName });
     });
 
     socket.on("typing:stop", ({ taskId }) => {
-      socket.to(`task:${taskId}`).emit("user:stopped-typing", { userId: socket.userId });
-    });
-
-    // Disconnect handler
-    socket.on("disconnect", () => {
-      console.log(`User disconnected: ${socket.userId}`);
+      socket
+        .to(`task:${taskId}`)
+        .emit("user:stopped-typing", { userId: socket.userId });
     });
   });
 
@@ -100,11 +105,6 @@ function getIO() {
 // Emit notification to specific user
 function emitNotification(userId, notification) {
   if (io) {
-    console.log(`📬 Emitting notification to user:${userId}`, {
-      notificationId: notification.id,
-      type: notification.type,
-      message: notification.message?.substring(0, 50),
-    });
     io.to(`user:${userId}`).emit("notification:new", notification);
   } else {
     console.warn("⚠️ Socket.IO not initialized, cannot emit notification");

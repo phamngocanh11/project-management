@@ -35,7 +35,7 @@ exports.register = async (req, res) => {
     });
 
     const token = signToken(user._id.toString());
-    return res.status(201).json({
+    const responsePayload = {
       user: {
         id: user._id,
         userName: user.userName,
@@ -45,6 +45,11 @@ exports.register = async (req, res) => {
         avatarUrl: user.avatarUrl,
       },
       token,
+    };
+    return res.status(201).json({
+      success: true,
+      data: responsePayload,
+      ...responsePayload,
     });
   } catch (err) {
     return res.status(500).json({ message: "Registration failed" });
@@ -68,7 +73,7 @@ exports.login = async (req, res) => {
       return res.status(401).json({ message: "Invalid credentials" });
     }
     const token = signToken(user._id.toString());
-    return res.json({
+    const responsePayload = {
       user: {
         id: user._id,
         userName: user.userName,
@@ -78,6 +83,11 @@ exports.login = async (req, res) => {
         avatarUrl: user.avatarUrl,
       },
       token,
+    };
+    return res.json({
+      success: true,
+      data: responsePayload,
+      ...responsePayload,
     });
   } catch (_err) {
     return res.status(500).json({ message: "Login failed" });
@@ -94,6 +104,8 @@ exports.forgotPassword = async (req, res) => {
     if (!user) {
       // Do not reveal user existence
       return res.json({
+        success: true,
+        data: { message: "If the email exists, a reset link was sent" },
         message: "If the email exists, a reset link was sent",
       });
     }
@@ -112,6 +124,8 @@ exports.forgotPassword = async (req, res) => {
     }
 
     return res.json({
+      success: true,
+      data: { message: "Password reset email sent successfully" },
       message: "Password reset email sent successfully",
       // Don't return token in production for security
     });
@@ -124,11 +138,6 @@ exports.forgotPassword = async (req, res) => {
 exports.resetPassword = async (req, res) => {
   try {
     const { token, newPassword } = req.body;
-    console.log("Reset password request:", {
-      token: token?.substring(0, 10) + "...",
-      hasPassword: !!newPassword,
-    });
-
     if (!token || !newPassword) {
       return res.status(400).json({ message: "Missing token or password" });
     }
@@ -138,8 +147,6 @@ exports.resetPassword = async (req, res) => {
       passwordResetExpires: { $gt: new Date() },
     });
 
-    console.log("User found:", !!user);
-
     if (!user) {
       return res.status(400).json({ message: "Invalid or expired token" });
     }
@@ -147,7 +154,11 @@ exports.resetPassword = async (req, res) => {
     user.passwordResetToken = undefined;
     user.passwordResetExpires = undefined;
     await user.save();
-    return res.json({ message: "Password updated" });
+    return res.json({
+      success: true,
+      data: { message: "Password updated" },
+      message: "Password updated",
+    });
   } catch (_err) {
     return res.status(500).json({ message: "Failed to reset password" });
   }
@@ -155,11 +166,19 @@ exports.resetPassword = async (req, res) => {
 
 exports.logout = async (_req, res) => {
   // Stateless JWT: client discards token. Optionally implement blacklist if needed.
-  return res.json({ message: "Logged out" });
+  return res.json({
+    success: true,
+    data: { message: "Logged out" },
+    message: "Logged out",
+  });
 };
 
 exports.me = async (req, res) => {
-  return res.json({ user: req.user });
+  return res.json({
+    success: true,
+    data: req.user,
+    user: req.user,
+  });
 };
 
 exports.googleAuth = async (req, res) => {
@@ -226,7 +245,7 @@ exports.googleAuth = async (req, res) => {
     }
 
     const token = signToken(user._id.toString());
-    return res.json({
+    const responsePayload = {
       user: {
         id: user._id,
         userName: user.userName,
@@ -236,6 +255,11 @@ exports.googleAuth = async (req, res) => {
         avatarUrl: user.avatarUrl,
       },
       token,
+    };
+    return res.json({
+      success: true,
+      data: responsePayload,
+      ...responsePayload,
     });
   } catch (err) {
     console.error("Google auth error:", err);

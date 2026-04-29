@@ -2,7 +2,11 @@
 
 const express = require("express");
 const router = express.Router();
-const { requireAuth } = require("../middlewares/auth");
+const {
+  requireAuth,
+  requireWorkspaceRole,
+  requireWorkspaceMember,
+} = require("../middlewares/auth");
 const {
   getWorkspaces,
   getWorkspaceById,
@@ -19,16 +23,33 @@ router.use(requireAuth);
 
 // Workspace CRUD
 router.get("/", getWorkspaces);
-router.get("/:id", getWorkspaceById);
+router.get("/:id", requireWorkspaceMember, getWorkspaceById);
 router.post("/", createWorkspace);
-router.put("/:id", updateWorkspace);
-router.delete("/:id", deleteWorkspace);
+router.put(
+  "/:id",
+  requireWorkspaceRole(["workspace-owner", "workspace-manager"]),
+  updateWorkspace
+);
+router.delete(
+  "/:id",
+  requireWorkspaceRole(["workspace-owner"]),
+  deleteWorkspace
+);
 
 // Projects in workspace
-router.get("/:id/projects", getWorkspaceProjects);
+router.get("/:id/projects", requireWorkspaceMember, getWorkspaceProjects);
 
 // Member management
-router.post("/:id/members", addMember);
-router.delete("/:id/members/:userId", removeMember);
+router.post(
+  "/:id/members",
+  requireWorkspaceRole(["workspace-owner"]),
+  addMember
+);
+router.delete(
+  "/:id/members/:userId",
+  requireWorkspaceRole(["workspace-owner"]),
+  removeMember
+);
 
 module.exports = router;
+

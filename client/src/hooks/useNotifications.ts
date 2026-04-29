@@ -10,26 +10,20 @@ export const useNotifications = () => {
 
   // Fetch notifications on mount
   useEffect(() => {
-    console.log("🔔 useNotifications: Fetching notifications on mount");
     fetchNotifications();
   }, []);
 
   // Listen for real-time notifications
   useEffect(() => {
-    console.log("🔌 Socket connection status:", socket.isConnected());
-    
     if (!socket.isConnected()) {
-      console.warn("⚠️ Socket not connected, real-time notifications disabled");
       return;
     }
 
     const handleNotification = (notification: Notification) => {
-      console.log("🔔 New notification received via socket:", notification);
       setNotifications((prev) => [notification, ...prev]);
     };
 
     socket.onNotification(handleNotification);
-    console.log("✅ Listening for real-time notifications");
 
     return () => {
       // Remove notification listener on cleanup
@@ -40,12 +34,10 @@ export const useNotifications = () => {
   const fetchNotifications = async () => {
     try {
       setIsLoading(true);
-      console.log("📡 Fetching notifications from API...");
       const data = await notificationAPI.getAll();
-      console.log("✅ Notifications fetched:", data.length, "items");
       setNotifications(data);
     } catch (error) {
-      console.error("❌ Failed to fetch notifications:", error);
+      console.error("Failed to fetch notifications:", error);
     } finally {
       setIsLoading(false);
     }

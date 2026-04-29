@@ -43,11 +43,9 @@ const port = process.env.PORT || 4000;
     
     // Initialize Socket.IO
     initializeSocket(httpServer);
-    console.log("✅ Socket.IO initialized");
     
     httpServer.listen(port, () => {
-      console.log(`✅ Server running on http://localhost:${port}`);
-      console.log(`✅ WebSocket server ready`);
+      console.log(`Server running on http://localhost:${port}`);
     });
   } catch (_err) {
     console.error("❌ Server startup error:", _err);

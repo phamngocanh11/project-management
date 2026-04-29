@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 type ThemePreference = "light" | "dark" | "system";
 
@@ -19,6 +19,27 @@ function applyTheme(theme: ThemePreference) {
   const dark = computeIsDark(theme);
   root.classList.toggle("dark", dark);
   root.setAttribute("data-theme", dark ? "dark" : "light");
+}
+
+function getResolvedDarkSnapshot() {
+  if (!isBrowser) return false;
+  return document.documentElement.classList.contains("dark");
+}
+
+function subscribeResolvedDark(callback: () => void) {
+  const el = document.documentElement;
+  const obs = new MutationObserver(callback);
+  obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+  return () => obs.disconnect();
+}
+
+/** True when the UI is actually in dark mode (including system preference). */
+export function useResolvedDarkMode(): boolean {
+  return useSyncExternalStore(
+    subscribeResolvedDark,
+    getResolvedDarkSnapshot,
+    () => false
+  );
 }
 
 export function useTheme() {

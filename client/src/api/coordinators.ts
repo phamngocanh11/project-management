@@ -1,5 +1,6 @@
 import client from "./client";
 import type { User } from "../types";
+import { unwrapApiResponse } from "./response";
 
 interface CoordinatorResponse {
   success: boolean;
@@ -14,9 +15,12 @@ export const coordinatorAPI = {
       `/api/tasks/${taskId}/coordinators`
     );
     // Transform coordinator data to User format
-    const coordinators = data.data || [];
+    const coordinators = unwrapApiResponse<any[]>(data, []);
     return coordinators.map((coord: any) => {
       if (coord.userId && typeof coord.userId === 'object') {
+        const firstName = coord.userId.firstName || "";
+        const lastName = coord.userId.lastName || "";
+        const fullName = `${firstName} ${lastName}`.trim();
         // userId is populated
         return {
           id: coord.userId._id?.toString() || coord.userId.id,
@@ -25,6 +29,7 @@ export const coordinatorAPI = {
           firstName: coord.userId.firstName,
           lastName: coord.userId.lastName,
           avatarUrl: coord.userId.avatarUrl,
+          name: fullName || coord.userId.userName || coord.userId.email,
         };
       }
       // Return as is if already transformed
@@ -38,7 +43,7 @@ export const coordinatorAPI = {
       `/api/tasks/${taskId}/coordinators`,
       { userId }
     );
-    return data.data;
+    return unwrapApiResponse<any>(data);
   },
 
   // Remove coordinator from task
@@ -55,6 +60,6 @@ export const coordinatorAPI = {
       `/api/tasks/${taskId}/coordinators/reorder`,
       { coordinatorIds }
     );
-    return data.data || [];
+    return unwrapApiResponse<User[]>(data, []);
   },
 };

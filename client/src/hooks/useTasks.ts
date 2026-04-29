@@ -29,9 +29,9 @@ export const useTasks = (filters?: {
 
   const createTask = async (payload: Parameters<typeof taskAPI.create>[0]) => {
     try {
-      const newTask = await taskAPI.create(payload);
-      setTasks((prev) => [newTask, ...prev]);
-      return newTask;
+      const result = await taskAPI.create(payload);
+      setTasks((prev) => [result.task, ...prev]);
+      return result; // Return both task and warnings
     } catch (err) {
       throw err;
     }
@@ -39,14 +39,16 @@ export const useTasks = (filters?: {
 
   const updateTask = async (
     id: string,
-    updates: Parameters<typeof taskAPI.update>[1]
+    updates: Parameters<typeof taskAPI.update>[1],
   ) => {
     try {
-      const updated = await taskAPI.update(id, updates);
+      const result = await taskAPI.update(id, updates);
       setTasks((prev) =>
-        prev.map((task) => (task.id === id ? { ...task, ...updated } : task))
+        prev.map((task) =>
+          task.id === id ? { ...task, ...result.task } : task,
+        ),
       );
-      return updated;
+      return result; // Return both task and warnings
     } catch (err) {
       throw err;
     }

@@ -65,7 +65,7 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
   return (
     <div className="relative">
       {selectedUser ? (
-        <div className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
+        <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-background">
           {selectedUser.avatarUrl ? (
             <img
               src={selectedUser.avatarUrl}
@@ -93,7 +93,8 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
             <button
               type="button"
               onClick={handleClear}
-              className="p-1 hover:bg-error/10 text-error rounded transition-colors shrink-0"
+              className="shrink-0 rounded-md p-1 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
+              aria-label="Remove assignee"
             >
               <X size={16} />
             </button>
@@ -104,7 +105,7 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
           type="button"
           onClick={() => !disabled && setIsOpen(true)}
           disabled={disabled}
-          className="w-full flex items-center gap-2 px-3 py-2 bg-input border border-border rounded-lg hover:border-primary transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex w-full items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-left shadow-sm transition-colors hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-background"
         >
           <UserPlus size={16} className="text-muted-foreground shrink-0" />
           <span className="text-sm text-muted-foreground flex-1">{placeholder}</span>

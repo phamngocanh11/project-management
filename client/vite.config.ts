@@ -7,6 +7,27 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+
+          if (id.includes("react-redux") || id.includes("@reduxjs/toolkit")) {
+            return "redux";
+          }
+          if (id.includes("react") || id.includes("scheduler")) return "react-vendor";
+          if (id.includes("recharts")) return "charts";
+          if (id.includes("socket.io-client")) return "socket";
+          if (id.includes("lucide-react")) return "icons";
+          if (id.includes("@radix-ui")) return "radix-ui";
+          if (id.includes("zod")) return "validation";
+
+          return "vendor";
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

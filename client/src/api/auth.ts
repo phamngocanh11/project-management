@@ -6,6 +6,11 @@ interface LoginResponse {
   token: string;
 }
 
+interface ApiEnvelope<T> {
+  success?: boolean;
+  data?: T;
+}
+
 interface SignupPayload {
   userName: string;
   email: string;
@@ -17,7 +22,8 @@ interface SignupPayload {
 export const authAPI = {
   signup: async (payload: SignupPayload): Promise<LoginResponse> => {
     const { data } = await client.post("/auth/register", payload);
-    return data;
+    const envelope = data as ApiEnvelope<LoginResponse> & LoginResponse;
+    return envelope.data || ({ user: envelope.user, token: envelope.token } as LoginResponse);
   },
 
   login: async (email: string, password: string): Promise<LoginResponse> => {
@@ -25,11 +31,8 @@ export const authAPI = {
       userNameOrEmail: email,
       password,
     });
-    return data;
-  },
-
-  verifyEmail: async (token: string): Promise<void> => {
-    await client.post("/auth/verify-email", { token });
+    const envelope = data as ApiEnvelope<LoginResponse> & LoginResponse;
+    return envelope.data || ({ user: envelope.user, token: envelope.token } as LoginResponse);
   },
 
   forgotPassword: async (email: string): Promise<void> => {
@@ -42,12 +45,14 @@ export const authAPI = {
 
   getMe: async (): Promise<User> => {
     const { data } = await client.get("/auth/me");
-    return data.user || data;
+    const envelope = data as ApiEnvelope<User> & { user?: User };
+    return envelope.data || envelope.user || (data as User);
   },
 
   googleAuth: async (accessToken: string): Promise<LoginResponse> => {
     const { data } = await client.post("/auth/google", { accessToken });
-    return data;
+    const envelope = data as ApiEnvelope<LoginResponse> & LoginResponse;
+    return envelope.data || ({ user: envelope.user, token: envelope.token } as LoginResponse);
   },
 
   searchUsers: async (query: string): Promise<User[]> => {

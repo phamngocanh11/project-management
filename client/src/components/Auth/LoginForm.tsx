@@ -11,6 +11,14 @@ import { AlertCircle, Loader } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { cn } from "@/lib/utils";
+import {
+  authInputClass,
+  authLabelClass,
+  authLinkClass,
+  authPrimaryButtonClass,
+  authSocialButtonClass,
+} from "./authStyles";
 
 interface LoginFormData {
   email: string;
@@ -64,14 +72,14 @@ export const LoginForm: React.FC = () => {
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="w-full space-y-5">
       {error && (
-        <div className="flex items-center gap-3 p-4 bg-error/10 border border-error/50 rounded-xl backdrop-blur-sm">
-          <AlertCircle size={20} className="text-error shrink-0" />
-          <p className="text-sm text-error font-medium">{error}</p>
+        <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3.5">
+          <AlertCircle size={18} className="shrink-0 text-red-600" />
+          <p className="text-sm font-medium text-red-800">{error}</p>
         </div>
       )}
 
-      <div className="space-y-2">
-        <Label htmlFor="email" className="text-sm font-semibold">
+      <div>
+        <Label htmlFor="email" className={authLabelClass}>
           Email
         </Label>
         <Input
@@ -84,18 +92,19 @@ export const LoginForm: React.FC = () => {
             },
           })}
           type="email"
+          autoComplete="email"
           placeholder="you@example.com"
-          className="w-full"
+          className={cn(authInputClass)}
         />
         {errors.email && (
-          <p className="text-xs text-error mt-1.5 font-medium">
+          <p className="mt-1.5 text-xs font-medium text-red-600">
             {errors.email.message}
           </p>
         )}
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="password" className="text-sm font-semibold">
+      <div>
+        <Label htmlFor="password" className={authLabelClass}>
           Password
         </Label>
         <Input
@@ -108,17 +117,18 @@ export const LoginForm: React.FC = () => {
             },
           })}
           type="password"
+          autoComplete="current-password"
           placeholder="••••••••"
-          className="w-full"
+          className={cn(authInputClass)}
         />
         {errors.password && (
-          <p className="text-xs text-error mt-1.5 font-medium">
+          <p className="mt-1.5 text-xs font-medium text-red-600">
             {errors.password.message}
           </p>
         )}
         <Link
           to="/forgot-password"
-          className="text-xs text-primary hover:text-primary/80 font-semibold transition-colors inline-block"
+          className={cn("mt-2 inline-block text-xs", authLinkClass)}
         >
           Forgot password?
         </Link>
@@ -126,34 +136,36 @@ export const LoginForm: React.FC = () => {
 
       <Button
         type="submit"
+        variant="ghost"
         disabled={loading}
-        className="w-full py-3.5 gradient-primary hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed text-background font-semibold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98]"
+        className={cn(authPrimaryButtonClass, "flex items-center justify-center gap-2")}
       >
         {loading && <Loader size={18} className="animate-spin" />}
-        {loading ? "Logging in..." : "Sign In"}
+        {loading ? "Signing in…" : "Sign in"}
       </Button>
 
-      {/* Divider */}
-      <div className="relative py-4">
+      <div className="relative py-5">
         <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-border"></div>
+          <div className="w-full border-t border-slate-200" />
         </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-4 text-muted-foreground font-semibold">
+        <div className="relative flex justify-center text-xs uppercase tracking-wider">
+          <span className="bg-white px-4 font-medium text-slate-300">
             Or continue with
           </span>
         </div>
       </div>
 
-      {/* Google Sign In */}
       <Button
         type="button"
+        variant="ghost"
         onClick={() => handleGoogleLogin()}
         disabled={loading}
-        variant="outline"
-        className="w-full py-3.5 bg-surface border-2 border-border hover:border-primary/50 hover:bg-surface-hover text-foreground font-semibold rounded-xl transition-all flex items-center justify-center gap-3 shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+        className={cn(
+          authSocialButtonClass,
+          "flex items-center justify-center gap-3 border border-slate-200"
+        )}
       >
-        <svg className="w-5 h-5" viewBox="0 0 24 24">
+        <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden>
           <path
             fill="#4285F4"
             d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -174,12 +186,9 @@ export const LoginForm: React.FC = () => {
         Continue with Google
       </Button>
 
-      <p className="text-center text-sm text-muted-foreground pt-2">
-        Don't have an account?{" "}
-        <Link
-          to="/signup"
-          className="text-primary hover:text-primary/80 font-semibold transition-colors"
-        >
+      <p className="mt-8 text-center text-sm text-slate-500">
+        Don&apos;t have an account?{" "}
+        <Link to="/signup" className={authLinkClass}>
           Sign up
         </Link>
       </p>

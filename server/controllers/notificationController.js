@@ -1,6 +1,6 @@
 "use strict";
 
-const { Notification, User } = require("../models");
+const { Notification } = require("../models");
 
 // Get notifications for current user
 exports.getNotifications = async (req, res) => {
@@ -72,6 +72,7 @@ exports.markAllAsRead = async (req, res) => {
 
     res.json({
       success: true,
+      data: { message: "All notifications marked as read" },
       message: "All notifications marked as read",
     });
   } catch (error) {
@@ -102,6 +103,7 @@ exports.deleteNotification = async (req, res) => {
 
     res.json({
       success: true,
+      data: { message: "Notification deleted successfully" },
       message: "Notification deleted successfully",
     });
   } catch (error) {
@@ -120,6 +122,7 @@ exports.clearAll = async (req, res) => {
 
     res.json({
       success: true,
+      data: { message: "All notifications cleared" },
       message: "All notifications cleared",
     });
   } catch (error) {
@@ -134,14 +137,7 @@ exports.clearAll = async (req, res) => {
 // Helper function to create notification (can be called from other controllers)
 exports.createNotification = async (data) => {
   try {
-    console.log("📝 Creating notification with data:", {
-      type: data.type,
-      recipientId: data.recipientId?.toString ? data.recipientId.toString() : String(data.recipientId),
-      message: data.message?.substring(0, 50),
-    });
-    
     const notification = await Notification.create(data);
-    console.log("✅ Notification created in DB:", notification._id);
     
     // Emit real-time notification via WebSocket
     const { emitNotification } = require("../socket");
@@ -158,7 +154,6 @@ exports.createNotification = async (data) => {
       actionUrl: getActionUrl(notification.entityType, notification.entityId?.toString ? notification.entityId.toString() : String(notification.entityId)),
     };
     
-    console.log("📤 Emitting notification to user:", recipientIdStr);
     emitNotification(recipientIdStr, notificationPayload);
     
     return notification;

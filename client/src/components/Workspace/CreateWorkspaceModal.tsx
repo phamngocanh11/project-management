@@ -6,6 +6,7 @@ import { FolderKanban } from "lucide-react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -28,7 +29,9 @@ export const CreateWorkspaceModal: React.FC<CreateWorkspaceModalProps> = ({
   initialData,
 }) => {
   const [name, setName] = useState(initialData?.name || "");
-  const [description, setDescription] = useState(initialData?.description || "");
+  const [description, setDescription] = useState(
+    initialData?.description || "",
+  );
   const isEditMode = !!initialData;
 
   // Update form when initialData changes
@@ -72,6 +75,9 @@ export const CreateWorkspaceModal: React.FC<CreateWorkspaceModalProps> = ({
               {isEditMode ? "Edit Workspace" : "Create Workspace"}
             </DialogTitle>
           </div>
+          <DialogDescription className="sr-only">
+            {isEditMode ? "Edit workspace details" : "Create a new workspace"}
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
